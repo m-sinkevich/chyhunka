@@ -15,16 +15,26 @@ const STYLE_OPTS = [['random', 'Случайный (скрыт)', 'характ�
 const baseName = (name) => String(name || '').replace(/\s*\(бот\)\s*$/, '').trim();
 const fullName = (name) => `${(baseName(name) || 'Бот').slice(0, 16)} (бот)`;
 /** Поля бота: имя, уровень, характер. onChange({ name?, level? }) — level уже в виде «expert.tourist». */
-function botControls(name, lv, onChange, editable = true) {
+function botControls(name, lv, onChange, editable = true, taken = []) {
   const { level, style } = splitLevel(lv);
-  return [
-    h('input.botname', { value: baseName(name), maxlength: 16, disabled: !editable, list: 'botnames', title: 'Имя бота — выберите из списка или впишите своё', style: { width: '110px' }, onchange: (e) => onChange({ name: fullName(e.target.value) }) }),
-    h('datalist#botnames', BOT_NAMES.map((n) => h('option', { value: n }))),
-    ' ',
+  const cur = baseName(name);
+  const names = BOT_NAMES.includes(cur) || !cur ? BOT_NAMES : [cur, ...BOT_NAMES];
+  const custom = (sel) => {
+    const inp = h('input.botname', { value: cur, maxlength: 16, placeholder: 'Имя бота', style: { width: '110px' },
+      onchange: (e) => onChange({ name: fullName(e.target.value) }),
+      onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); if (e.key === 'Escape') { inp.replaceWith(sel); sel.value = cur; } } });
+    sel.replaceWith(inp); inp.focus(); inp.select();
+  };
+  const nameSel = h('select.botname', { disabled: !editable, title: 'Имя бота — выберите из списка или «своё имя…»', style: { minWidth: '110px' },
+    onchange: (e) => { if (e.target.value === '__custom__') custom(e.target); else onChange({ name: fullName(e.target.value) }); } },
+    names.map((n) => h('option', { value: n, selected: n === cur, disabled: n !== cur && taken.includes(n), title: n !== cur && taken.includes(n) ? 'Имя уже занято другим ботом' : null }, n)),
+    h('option', { value: '__custom__' }, '✎ своё имя…'));
+  return h('span.botctl', { style: { display: 'inline-flex', flexWrap: 'wrap', gap: '4px', alignItems: 'center', verticalAlign: 'middle' } },
+    h('span', '🤖'), nameSel,
     h('select', { disabled: !editable, title: 'Сила бота', onchange: (e) => onChange({ level: joinLevel(e.target.value, style || 'random') }) }, Object.entries(BOTS).map(([k, b]) => h('option', { value: k, selected: level === k }, b.name))),
-    SMART.includes(level) ? [' ', h('select', { disabled: !editable, title: 'Характер: ' + STYLE_OPTS.map(([, n, d]) => `${n} — ${d}`).join('; '), onchange: (e) => onChange({ level: joinLevel(level, e.target.value) }) },
-      STYLE_OPTS.map(([k, n, d]) => h('option', { value: k, selected: style === k, title: d }, n)))] : null,
-  ];
+    SMART.includes(level) ? h('select', { disabled: !editable, style: { minWidth: '170px' }, title: 'Характер: ' + STYLE_OPTS.map(([, n, d]) => `${n} — ${d}`).join('; '), onchange: (e) => onChange({ level: joinLevel(level, e.target.value) }) },
+      STYLE_OPTS.map(([k, n, d]) => h('option', { value: k, selected: style === k, title: d }, n))) : null,
+  );
 }
 import { getPref } from '../net/sessions.js';
 
@@ -66,7 +76,7 @@ export function renderLobby(root, app, lobby, session) {
       const online = s.kind === 'bot' || lobby.online.has(s.seat) || mine;
       let who;
       if (s.kind === 'closed') who = h('span.muted', 'закрыто');
-      else if (s.kind === 'bot') who = isHost ? h('span', '🤖 ', botControls(s.name, s.bot_level, (p) => setSeat(s, p.level ? { bot_level: p.level } : { name: p.name }))) : h('span', '🤖 ', s.name || 'Бот', (() => { const sty = splitLevel(s.bot_level).style; const st = STYLES[sty]; return sty === 'random' ? h('span.small.muted', ' · характер скрыт') : st && sty ? h('span.small.muted', ` · ${st.name}`) : null; })());
+      else if (s.kind === 'bot') who = isHost ? h('span', botControls(s.name, s.bot_level, (p) => setSeat(s, p.level ? { bot_level: p.level } : { name: p.name }), true, lobby.seats.filter((x) => x.kind === 'bot' && x.seat !== s.seat).map((x) => baseName(x.name)))) : h('span', '🤖 ', s.name || 'Бот', (() => { const sty = splitLevel(s.bot_level).style; const st = STYLES[sty]; return sty === 'random' ? h('span.small.muted', ' · характер скрыт') : st && sty ? h('span.small.muted', ` · ${st.name}`) : null; })());
       else if (s.uid) who = mine ? h('input', { value: s.name || '', maxlength: 20, style: { width: '140px' }, onchange: (e) => lobby.setMe(e.target.value, null).catch((x) => toast(x.message, 'err')) }) : h('span', s.name || 'Игрок', ' ', h('span.on' + (online ? '.yes' : ''), { class: 'dot', style: { width: '8px', height: '8px', background: online ? '#3BB54A' : '#aaa' } }));
       else who = h('span.muted', 'ждём игрока…');
       const kindSel = isHost && s.seat !== 0 ? h('select', { onchange: (e) => setSeat(s, { kind: e.target.value }) },
@@ -139,7 +149,7 @@ export function renderOffline(root, app) {
           h('table.seats',
             h('tr', h('td', '1'), h('td', swatch(me.color)), h('td', h('input', { value: me.name, maxlength: 20, onchange: (e) => { me.name = e.target.value.trim() || 'Игрок'; } }), h('span.badge.gold', 'вы')), h('td'), h('td', colorSelect(me.color, false, (c) => { const o = bots.find((b) => b.color === c); if (o) o.color = me.color; me.color = c; render(); }))),
             bots.map((b, i) => h('tr', h('td', i + 2), h('td', swatch(b.color)),
-              h('td', '🤖 ', botControls(b.name, b.level, (p) => { if (p.name) b.name = p.name; if (p.level) { b.level = p.level; render(); } })),
+              h('td', botControls(b.name, b.level, (p) => { if (p.name) { b.name = p.name; render(); } if (p.level) { b.level = p.level; render(); } }, true, bots.filter((x) => x !== b).map((x) => baseName(x.name)))),
               h('td'),
               h('td', colorSelect(b.color, false, (c) => { b.color = c; render(); }, [me, ...bots].filter((x) => x !== b).map((x) => x.color)), ' ',
                 h('button.small', { disabled: bots.length <= 1, onclick: () => { bots.splice(i, 1); render(); }, title: 'Убрать бота' }, '×'))))),
