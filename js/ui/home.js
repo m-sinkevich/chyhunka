@@ -5,6 +5,7 @@ import { langSelect } from './lang.js';
 import { supabaseConfigured, backend } from '../net/client.js';
 import { listSessions, dropSession, patchSession, listResults, dropResult, loadOffline, clearOffline, getPref, setPref } from '../net/sessions.js';
 import { noTr, tr } from '../i18n.js';
+import { ratingDialog } from './rating.js';
 
 export function renderHome(root, app, { joinCode = '', joinBackend = null } = {}) {
   const hasSb = supabaseConfigured();
@@ -85,7 +86,7 @@ export function renderHome(root, app, { joinCode = '', joinBackend = null } = {}
             saved?.state ? h('button.link', { onclick: async () => { if (await confirmBox('Удалить сохранение', 'Удалить сохранённую партию с ботами?')) { clearOffline(); renderHome(root, app); } } }, 'удалить') : null))),
       h('div.panel.sesspanel',
         h('div.sesshead', h('h2', 'Вернуться в партию', sessions.length ? h('span.badge', { style: { marginLeft: '8px' } }, sessions.length) : null),
-          sessions.length || listResults().length ? h('button.small', { onclick: () => ratingDialog(), title: 'Рейтинг игроков по законченным партиям в этом браузере' }, '🏆 Рейтинг') : null),
+          h('button.small', { onclick: () => ratingDialog(backendKind), title: 'Рейтинг игроков по всем законченным партиям на сервере' }, '🏆 Рейтинг')),
         sessions.length ? h('ul.sessions', sessions.map(sessionRow)) : h('p.small.muted', 'В этом браузере сохранённых партий нет.'),
         h('details.otherdev', h('summary', 'С другого устройства'),
           h('p.small.muted', 'Код возврата выдаётся при входе в комнату (например «2-ABCD2345»: номер места и код).'),
@@ -170,33 +171,3 @@ async function refreshSession(s) {
   return patch;
 }
 
-async function ratingDialog() {
-  // сначала подтянуть итоги партий, которые закончились, пока этот браузер в них не смотрел
-  const todo = listSessions().filter((s) => !s.result && !s.gone);
-  if (todo.length) {
-    const t = toast('Обновляю итоги партий…', 'info', 8000);
-    await Promise.race([Promise.all(todo.map((s) => refreshSession(s).catch(() => null))), new Promise((r) => setTimeout(r, 6000))]);
-    t?.remove?.();
-  }
-  const games = listResults();
-  const by = new Map();
-  for (const g of games) g.result.rows.forEach((r, place) => {
-    const key = (r.name || '').trim().toLowerCase();
-    if (!key) return;
-    const x = by.get(key) || { name: r.name, games: 0, wins: 0, sum: 0, best: 0, places: 0 };
-    x.games++; x.sum += r.total; x.best = Math.max(x.best, r.total); x.places += place + 1;
-    if (place === 0) x.wins++;
-    by.set(key, x);
-  });
-  const rows = [...by.values()].sort((a, b) => b.wins - a.wins || b.wins / b.games - a.wins / a.games || b.sum / b.games - a.sum / a.games);
-  modal({
-    title: 'Рейтинг игроков', wide: true,
-    body: h('div',
-      h('p.small.muted', `По законченным сетевым партиям, сыгранным в этом браузере: ${games.length}. Рейтинг хранится в каждом браузере свой, поэтому у игроков он может отличаться, если они играли разные партии или с разных устройств. Боты считаются как игроки.`),
-      rows.length ? h('table.rtable.rating', h('tr', ['#', 'Игрок', 'Победы', 'Партий', '% побед', 'Средние очки', 'Лучший счёт', 'Среднее место'].map((x) => h('th', x))),
-        rows.map((x, i) => h('tr' + (i === 0 ? '.top' : ''), h('td', i + 1), h('td', i === 0 ? '🏆 ' : '', x.name), h('td', x.wins), h('td', x.games), h('td', `${Math.round((100 * x.wins) / x.games)}%`),
-          h('td', Math.round(x.sum / x.games)), h('td', x.best), h('td', (x.places / x.games).toFixed(1)))))
-        : h('p', 'Законченных партий пока нет. Сыграйте партию до конца — она появится в рейтинге.')),
-    buttons: [{ text: 'Закрыть', primary: true, onClick: (c) => c() }],
-  });
-}

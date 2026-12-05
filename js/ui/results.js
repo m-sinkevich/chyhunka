@@ -1,4 +1,5 @@
 // Итоги партии: таблица очков по статьям, маршруты игроков, реванш, журнал.
+import { ratingDialog } from './rating.js';
 import { h, modal } from './dom.js';
 import { tr } from '../i18n.js';
 import { pdot } from './cards.js';
@@ -35,6 +36,7 @@ export function showResults(G) {
       G.ctrl.mode === 'guest' ? h('p.small.muted', 'Реванш запускает хозяин — вы попадёте в новое лобби автоматически.') : null],
     buttons: [
       { text: 'Скачать журнал (JSON)', onClick: () => downloadLog(G) },
+      { text: '🏆 Рейтинг', onClick: () => ratingDialog(G.ctrl.backendKind || G.ctrl.api?.kind || null) },
       { text: 'На главную', onClick: (c) => { c(); G.exit(); } },
       canRematch ? { text: 'Реванш', primary: true, onClick: (c) => { c(); G.app.rematch(G); } } : { text: 'Закрыть', primary: true, onClick: (c) => c() },
     ],

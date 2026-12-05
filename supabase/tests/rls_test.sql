@@ -82,6 +82,19 @@ do $$ declare i int; begin for i in 1..11 loop insert into public.actions (room_
 select set_config('request.jwt.claim.sub', :A, false);
 select pg_temp.ok(public.ping() is not null, 'ping отвечает');
 
+-- общий рейтинг: итог берётся из состояния на сервере, пишется один раз, читается всеми
+reset role;
+update public.public_state set state = '{"phase":"over","result":{"order":[1,0],"rows":[{"name":"A","total":10},{"name":"B (бот)","total":20}]}}' where room_id = :'room';
+set role authenticated;
+select set_config('request.jwt.claim.sub', :D, false);
+select public.record_result(:'room');
+select public.record_result(:'room');
+select pg_temp.ok((select count(*) from public.game_results) = 1, 'итог партии записан один раз');
+select pg_temp.ok((select rows->0->>'name' from public.game_results) = 'B (бот)' and (select (rows->0->>'bot')::boolean from public.game_results), 'места по порядку, бот помечен');
+select set_config('request.jwt.claim.sub', :A, false);
+select pg_temp.ok((select count(*) from public.game_results) = 1, 'итог виден всем');
+do $$ begin insert into public.game_results (room_id, n, rows) values (gen_random_uuid(), 1, '[]'); raise notice 'FAIL можно записать итог напрямую'; exception when others then raise notice 'OK   прямую запись итога запрещено'; end $$;
+
 -- удаление комнаты (хозяином теперь стал C — он вернулся на место 0 по коду)
 select set_config('request.jwt.claim.sub', :D, false);
 select pg_temp.err(format('select public.delete_room(%L)', :'room'), 'гость не может удалить комнату');
@@ -92,3 +105,4 @@ select public.delete_room(:'room');
 reset role;
 select pg_temp.ok((select count(*) from public.rooms where id = :'room') = 0, 'хозяин удалил комнату');
 select pg_temp.ok((select count(*) from public.seats where room_id = :'room') = 0, 'места удалены каскадом');
+select pg_temp.ok((select count(*) from public.game_results where room_id = :'room') = 0, 'удаление комнаты убирает итог из рейтинга');

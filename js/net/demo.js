@@ -4,7 +4,7 @@
 // Логика функций и правил доступа повторяет supabase/schema.sql, чтобы проверять сетевой код без сервера.
 
 const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const TABLES = ['rooms', 'seats', 'secrets', 'public_state', 'private_views', 'host_state', 'actions', 'events'];
+const TABLES = ['rooms', 'seats', 'secrets', 'public_state', 'private_views', 'host_state', 'actions', 'events', 'game_results'];
 
 const init = (db) => { db ||= { nextId: 1 }; for (const t of TABLES) db[t] ||= []; return db; };
 
@@ -159,9 +159,19 @@ export function openDemo({ storage = null, session = globalThis.sessionStorage, 
     },
     delete_room(db, { p_room }) {
       if (!isHost(db, p_room)) fail('Удалить партию может только хозяин');
-      for (const t of TABLES) if (t !== 'rooms') db[t] = db[t].filter((x) => x.room_id !== p_room);
+      for (const t of TABLES) if (t !== 'rooms') db[t] = db[t].filter((x) => x.room_id !== p_room);   // и итог из рейтинга
       db.rooms = db.rooms.filter((x) => x.id !== p_room);
       return { touched: [['rooms', { id: p_room, deleted: true }]] };
+    },
+    // общий рейтинг: итог берётся из состояния партии, записывается один раз (как record_result в schema.sql)
+    record_result(db, { p_room }) {
+      if (!isMember(db, p_room)) return {};
+      const st = db.public_state.find((x) => x.room_id === p_room)?.state;
+      if (!st || st.phase !== 'over' || !st.result || db.game_results.some((x) => x.room_id === p_room)) return {};
+      const r = db.rooms.find((x) => x.id === p_room) || {};
+      const rows = st.result.order.map((i) => ({ name: st.result.rows[i].name, total: st.result.rows[i].total, bot: / \(бот\)$/.test(st.result.rows[i].name || '') }));
+      db.game_results.push({ room_id: p_room, code: r.code, created_at: r.created_at, finished_at: r.updated_at || now(), n: rows.length, rows });
+      return {};
     },
     ping() { return { out: now() }; },
   };
@@ -181,6 +191,7 @@ export function openDemo({ storage = null, session = globalThis.sessionStorage, 
       case 'host_state': return isHost(db, room);
       case 'actions': return row.uid === myUid || isHost(db, room);
       case 'events': return isMember(db, room) && (row.visibility == null || row.visibility === mySeat(db, room));
+      case 'game_results': return true;
       default: return false;
     }
   };

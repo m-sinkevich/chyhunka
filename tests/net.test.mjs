@@ -93,6 +93,15 @@ test('сетевая партия: хозяин + 2 гостя + бот доиг
   assert.ok(!evC.some((e) => e.visibility === 1));
   console.log('шагов', steps, 'отклонено', rejected, 'событий', evB.length);
 
+  // общий рейтинг: итог записывается один раз, из состояния на сервере; виден всем
+  await B.rpc('record_result', { p_room: room.room_id });
+  await C.rpc('record_result', { p_room: room.room_id });
+  const res = await C.select('game_results', {});
+  assert.equal(res.length, 1, 'итог записан один раз');
+  const want = host.state.result.order.map((i) => host.state.result.rows[i].name);
+  assert.deepEqual(res[0].rows.map((r) => r.name), want, 'порядок мест как в итогах партии');
+  assert.ok(res[0].rows.find((r) => r.name === 'Бот · Средний') || res[0].rows.length === 4);
+
   // возврат на место с другого устройства по коду
   const D = openDemo({ storage, session: null, uid: 'uid-D', bcName: 't1', rateLimit: 0 });
   await claimSeat(D, room.code, 1, jb.return_code, 'Анна');

@@ -456,3 +456,10 @@ body.home .homefoot { position: fixed; left: 50%; bottom: 10px; transform: trans
 .lg.blocked { border-radius: 50%; background: #B3262E; }
 .lg.imp { background: #222; }
 .lg.goal { background: #E8B400; clip-path: polygon(50% 0, 62% 35%, 100% 38%, 70% 60%, 80% 100%, 50% 78%, 20% 100%, 30% 60%, 0 38%, 38% 35%); width: 13px; height: 13px; }
+/* «Соседи» в боковой панели */
+.nbbox { margin: 6px 0; padding: 6px 8px; border: 1px solid var(--line, #d8c9a8); border-radius: 8px; background: rgba(255,255,255,.35); }
+.nbbox h4 { margin: 0 0 4px; }
+.nbchips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; }
+.nb { font-size: 12px; padding: 1px 7px; border-radius: 10px; border: 1px solid #c9b48e; color: #8a7a62; cursor: default; }
+.nb.ok { background: #2e7d32; border-color: #2e7d32; color: #fff; font-weight: 700; }
+.nb.half { background: #fff3c4; border-color: #d6a72a; color: #6b4e00; }

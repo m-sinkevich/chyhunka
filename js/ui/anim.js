@@ -13,14 +13,14 @@ export function fly(node, from, to, { ms = prefs.animMs, delay = 0, scaleTo = 0.
   node.classList.add('flyer');
   Object.assign(node.style, { left: ca.x + 'px', top: ca.y + 'px' });
   document.body.append(node);
-  const frames = [{ transform: 'translate(-50%, -50%) scale(1)', opacity: 0.2, offset: 0 }];
+  const frames = [{ transform: 'translate(-50%, -50%) scale(1)', opacity: 0, offset: 0 }];
   if (hold) {
     const o = holdOffset || { x: -26, y: -14 };
     frames.push({ transform: `translate(calc(-50% + ${o.x}px), calc(-50% + ${o.y}px)) scale(1.08)`, opacity: 1, offset: hold / (hold + ms) });
     frames.push({ transform: `translate(calc(-50% + ${o.x}px), calc(-50% + ${o.y}px)) scale(1.08)`, opacity: 1, offset: (hold + ms * 0.15) / (hold + ms) });
   } else frames.push({ transform: 'translate(-50%, -50%) scale(1.05)', opacity: 1, offset: 0.15 });
   frames.push({ transform: `translate(calc(-50% + ${cb.x - ca.x}px), calc(-50% + ${cb.y - ca.y}px)) scale(${scaleTo})`, opacity: 0.9, offset: 1 });
-  const anim = node.animate(frames, { duration: ms + hold, delay, easing: 'cubic-bezier(.3,.7,.3,1)', fill: 'forwards' });
+  const anim = node.animate(frames, { duration: ms + hold, delay, easing: 'cubic-bezier(.3,.7,.3,1)', fill: 'both' });
   return anim.finished.catch(() => {}).then(() => node.remove());
 }
 

@@ -3,13 +3,14 @@ import { h, clear, fill, toast, modal, confirmBox, plural, copyText } from './do
 import { Board } from './board.js';
 import { cardEl, backEl, ticketEl, postcardEl, pdot, routeTipHtml, cityTipHtml } from './cards.js';
 import { ticketsDialog, claimDialog, tunnelDialog, discardDialog, swapDialog, fromDiscardDialog, vitrinaDialog, stationDialog, helpDialog, phrasesDialog } from './dialogs.js';
+import { ratingDialog } from './rating.js';
 import { showResults } from './results.js';
 import { langSelect } from './lang.js';
 import { tr } from '../i18n.js';
 import { cityDialog } from './cityinfo.js';
 import { legalFromView, stateFromView } from '../engine/viewstate.js';
 import { bestStationUse } from '../engine/scoring.js';
-import { components, routeBlock, goalMetric, goalTrail } from '../engine/rules.js';
+import { components, routeBlock, goalMetric, goalTrail, ownRoutes, neighborCountries, neighborPoints } from '../engine/rules.js';
 import { smartMove } from '../bots/smart.js';
 import { makeRng } from '../engine/rng.js';
 import { CARD_TYPES, COLOR_NAMES, RACE_THRESHOLDS } from '../engine/data.js';
@@ -55,6 +56,7 @@ export class GameScreen {
       h('button.small.ib', { onclick: () => showRules(null, this.view?.cfg), title: 'Полные правила с примерами' }, icon('book'), ' Правила'),
       (this.resBtn = h('button.small.primary', { style: { display: 'none' }, onclick: () => showResults(this), title: 'Итоговая таблица: очки по статьям, маршруты, цели' }, icon('trophy', null, 15), ' Итоги')),
       h('button.small', { onclick: () => helpDialog(), title: 'Краткая памятка' }, 'Памятка'),
+      h('button.small.ib', { onclick: () => ratingDialog(this.ctrl.backendKind || this.ctrl.api?.kind || null), title: 'Рейтинг игроков по всем законченным партиям' }, '🏆'),
       h('button.small', { onclick: () => this.menu() }, 'Меню'));
     this.paintSound();
     this.left = h('div.side.left');
@@ -109,6 +111,9 @@ export class GameScreen {
     if (v.phase === 'over' && v.result && this.ctrl.room && !this.savedResult) {
       this.savedResult = true;
       patchSession(this.ctrl.backendKind || this.ctrl.api?.kind, this.ctrl.room.id, { result: resultSummary(v) });
+      // общий рейтинг: сервер сам берёт итог из состояния партии (хозяин мог ещё не дописать его — повторяем)
+      const rec = (n) => this.ctrl.api?.rpc('record_result', { p_room: this.ctrl.room.id }).catch(() => {}).finally(() => { if (n > 0) setTimeout(() => rec(n - 1), 4000); });
+      rec(2);
     }
     if (v.phase === 'over' && !this.shownResults) { this.shownResults = true; setTimeout(() => showResults(this), 600); }
   }
@@ -243,6 +248,7 @@ export class GameScreen {
     this.logEl = h('div.log', this.ctrl.events.slice(-150).map((e) => this.logLine(e)));
     fill(this.left, h('h4', 'Игроки'), pls,
       v.goals.total ? h('h4', 'Цели') : null, ...goals, hidden > 0 ? h('div.small.muted', 'Третья цель откроется, когда у кого-то останется 15 вагонов') : null,
+      this.neighborsBlock(),
       h('h4', 'Журнал ', h('span.small.muted', '— наведите на строку, чтобы увидеть ход на поле')), this.logEl);
     this.logEl.scrollTop = this.logEl.scrollHeight;
   }
@@ -307,6 +313,15 @@ export class GameScreen {
     const deckEl = () => this.right.querySelector('.card.back');
     const sec = prefs.flashSec; const mode = prefs.flashMode;
     let d = 0, rcDelay = 0, held = false;
+    // карты летят строго по очереди, даже если пришли одним пакетом или следующий ход сделан до конца анимации:
+    // иначе две карты накладываются друг на друга и выглядят как одна
+    const ms = prefs.animMs;
+    const slotDelay = (gap) => {
+      const now = performance.now();
+      const start = Math.max(now + d, this.cardClock || 0);
+      this.cardClock = start + gap;
+      return Math.round(start - now);
+    };
     // карта ещё летит — счётчики (у игрока и в своей руке) показывают прежнее число и растут, когда карта долетела
     const hold = (s, c) => {
       if (!prefs.animMs || s == null) return () => {};
@@ -320,7 +335,7 @@ export class GameScreen {
         if (s === me && c) this.pend.hand[c] = Math.max(0, (this.pend.hand[c] || 0) - 1);
         if (this.view) { this.renderLeft(); this.renderBottom(); }
       };
-      setTimeout(release, 5000);
+      setTimeout(release, 9000);
       return release;
     };
     // важные сообщения — крупно по центру поля
@@ -347,18 +362,16 @@ export class GameScreen {
           const slot = market()?.children[e.index ?? 0];
           const target = mine ? handZone() : panel(s);
           const rel = hold(s, e.card);
-          fly(cardEl(M, e.card), slot, target, { delay: d }).then(() => { rel(); bump(mine ? handZone() : panel(s)); });
-          d += 120;
+          fly(cardEl(M, e.card), slot, target, { delay: slotDelay(ms * 0.7) }).then(() => { rel(); bump(mine ? handZone() : panel(s)); });
         } else if (e.source === 'up' && e.cards) {
-          e.cards.forEach((c, i) => { const rel = hold(s, c); fly(cardEl(M, c), market()?.children[i], mine ? handZone() : panel(s), { delay: d + i * 120 }).then(rel); });
+          e.cards.forEach((c, i) => { const rel = hold(s, c); fly(cardEl(M, c), market()?.children[i], mine ? handZone() : panel(s), { delay: slotDelay(ms * 0.5) }).then(rel); });
         } else if (e.source === 'deck' && e.own && mine) {
           const rel = hold(s, e.card);
-          fly(cardEl(M, e.card), deckEl(), handZone(), { delay: d, hold: Math.round(prefs.animMs * 0.8) }).then(() => { rel(); bump(handZone()); });
-          d += 120;
+          const hd = Math.round(ms * 0.8);
+          fly(cardEl(M, e.card), deckEl(), handZone(), { delay: slotDelay(hd + ms * 0.6), hold: hd }).then(() => { rel(); bump(handZone()); });
         } else if (e.source === 'deck' && !mine && !e.own) {
           const rel = hold(s, null);
-          fly(backEl(''), deckEl(), panel(s), { delay: d }).then(() => { rel(); bump(panel(s)); });
-          d += 120;
+          fly(backEl(''), deckEl(), panel(s), { delay: slotDelay(ms * 0.7) }).then(() => { rel(); bump(panel(s)); });
         }
       } else if (e.kind === 'claim' && e.route) {
         const to = this.board.screenPoint('route', e.route);
@@ -565,6 +578,42 @@ export class GameScreen {
     const top = others.sort((x, y) => y[1] - x[1])[0];
     return h('div.small.goalmine', tr(`У вас: ${mine}`) + (need ? ' ' + tr(`из ${need}`) : '') + (top ? ' ' + tr(`· лучший соперник: ${v.players[top[0]].name} ${top[1]}`) : ''));
   }
+  /** «Соседи»: какие страны уже соединены, какие задеты сетью, сколько это стоит и сколько даст следующая. */
+  neighborsInfo(s, claims = this.view.claims) {
+    const v = this.view; const M = this.M;
+    const got = v.neighbors.got[s] || [];
+    const have = new Set(got.filter((g) => !g.bonus).map((g) => g.country));
+    const own = ownRoutes(M, { claims }, s);
+    for (const c of neighborCountries(M, own, v.cfg)) have.add(c);   // соединения засчитываются сразу и навсегда
+    const touched = new Set();
+    for (const r of own) if (!r.ring) for (const c of [r.from, r.to]) if (M.country[c]) touched.add(M.country[c]);
+    const k = have.size;
+    return { have, touched, k, pts: neighborPoints(v.cfg, k), next: neighborPoints(v.cfg, k + 1) - neighborPoints(v.cfg, k), bonus: got.filter((g) => g.bonus).reduce((a, g) => a + g.points, 0) };
+  }
+  neighborsBlock() {
+    const v = this.view; const M = this.M;
+    if (!v.cfg.modules.neighbors) return null;
+    const me = v.players[v.me] ? v.me : null;
+    const ALL = [...new Set(Object.values(M.country))];
+    const pointsOf = (country) => Object.keys(M.country).filter((c) => M.country[c] === country);
+    const opp = v.players.map((p, s) => ({ p, s })).filter(({ s }) => s !== me).map(({ p, s }) => { const x = this.neighborsInfo(s); return `${p.name} ${x.k} (${x.pts})`; }).join(' · ');
+    if (me == null) return h('div.nbbox', h('h4', 'Соседи'), h('div.small', opp));
+    const x = this.neighborsInfo(me);
+    const boxHl = () => this.highlight(ALL.filter((c) => x.have.has(c)).flatMap(pointsOf), true);
+    const chips = ALL.map((c) => {
+      const st = x.have.has(c) ? 'ok' : x.touched.has(c) ? 'half' : 'no';
+      const tip = st === 'ok' ? 'соединена' : st === 'half' ? 'ваша сеть доходит до границы, но ещё не соединена с другой страной' : 'сеть ещё не доходит';
+      return h('span.nb.' + st, { title: `${c}: ${tr(tip)}`, onmouseenter: () => this.highlight(pointsOf(c), true), onmouseleave: () => boxHl() }, st === 'ok' ? '✓ ' : st === 'half' ? '◐ ' : '', c);
+    });
+    const ruleTip = 'Страна соединена, если из её пункта можно проехать по вашим перегонам в пункт другой страны и на пути не меньше 2 перегонов внутри Беларуси. Окружная, чужие перегоны и станции не считаются. Очки начисляются сразу и не сгорают: 2 страны — 12, 3 — 20, 4 — 30, 5 — 42.';
+    return h('div.nbbox', { title: ruleTip, onmouseenter: boxHl, onmouseleave: () => this.highlight([]) },
+      h('h4', 'Соседи ', ruleLink('m-neighbors', 'Соседи в правилах')),
+      h('div.nbchips', chips),
+      h('div.small', h('b', `Соединено ${x.k} из 5 — ${x.pts} очк.`), x.bonus ? ` (+${x.bonus} бонус)` : '',
+        x.k < 2 ? ' ' + tr(`Первые очки — за 2 страны: ${neighborPoints(v.cfg, 2)}`) : x.k < 5 ? ` ${tr(`Следующая страна: +${x.next}`)} (${tr(`всего ${x.pts + x.next}`)})` : ''),
+      x.k < 2 && x.touched.size >= 2 && x.have.size === 0 ? h('div.small.muted', 'Сеть касается двух стран, но они ещё не соединены путём через Беларусь (нужно ≥ 2 внутренних перегона подряд).') : null,
+      opp ? h('div.small.muted', `Соперники: ${opp}`) : null);
+  }
   /** Как изменятся цели, если занять перегон rid: строки для подсказки на поле. */
   goalDeltaHtml(rid) {
     const v = this.view; const M = this.M;
@@ -578,6 +627,10 @@ export class GameScreen {
       if (a === b) continue;
       const need = (v.cfg.duelOn || v.cfg.goalRace) ? RACE_THRESHOLDS[gid] : null;
       lines.push(`🏆 ${tr(M.goals[gid].name)}: ${a} → <b>${b}</b>${need ? ' ' + tr(`из ${need}`) : ''}${need && b >= need ? ' ✓' : ''}`);
+    }
+    if (v.cfg.modules.neighbors) {
+      const a = this.neighborsInfo(v.me), b = this.neighborsInfo(v.me, v2.claims);
+      if (b.k > a.k) lines.push(`🌍 ${tr('Соседи')}: ${a.k} → <b>${b.k}</b> ${tr('стран')}, +${b.pts - a.pts} ${tr('очк.')} (${[...b.have].filter((c) => !a.have.has(c)).join(', ')})`);
     }
     return lines.length ? '<br>' + lines.join('<br>') : '';
   }

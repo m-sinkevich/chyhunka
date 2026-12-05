@@ -371,3 +371,62 @@ begin
 exception when others then
   raise notice 'pg_cron недоступен — включите его в Database → Extensions или удаляйте старые комнаты вручную: %', sqlerrm;
 end $$;
+
+-- ---------- общий рейтинг (1.16) ----------
+
+create table if not exists public.game_results (
+  room_id     uuid primary key,
+  code        text,
+  created_at  timestamptz,
+  finished_at timestamptz not null default now(),
+  n           int not null,
+  rows        jsonb not null            -- [{name, total, bot}] по местам: 1-е, 2-е, …
+);
+alter table public.game_results enable row level security;
+drop policy if exists game_results_read on public.game_results;
+create policy game_results_read on public.game_results for select using (true);
+revoke all on public.game_results from anon, authenticated;
+grant select on public.game_results to authenticated;
+
+-- Итог берётся из состояния партии на сервере (клиент ничего не передаёт), записывается один раз.
+create or replace function public.record_result(p_room uuid) returns void
+language plpgsql volatile security definer set search_path = public as $$
+declare st jsonb; r public.rooms;
+begin
+  if not public.is_member(p_room) then return; end if;
+  select state into st from public.public_state where room_id = p_room;
+  if st is null or st->>'phase' <> 'over' or st->'result' is null then return; end if;
+  select * into r from public.rooms where id = p_room;
+  insert into public.game_results (room_id, code, created_at, finished_at, n, rows)
+  select p_room, r.code, r.created_at, coalesce(r.updated_at, now()), jsonb_array_length(st->'result'->'order'),
+         (select jsonb_agg(jsonb_build_object(
+                    'name', st->'result'->'rows'->(o.idx::text::int)->>'name',
+                    'total', (st->'result'->'rows'->(o.idx::text::int)->>'total')::int,
+                    'bot', coalesce(st->'result'->'rows'->(o.idx::text::int)->>'name', '') like '%(бот)%')
+                  order by o.ord)
+            from jsonb_array_elements(st->'result'->'order') with ordinality as o(idx, ord))
+  on conflict (room_id) do nothing;
+end $$;
+grant execute on function public.record_result(uuid) to authenticated;
+
+-- Удаление партии «для всех» убирает её и из рейтинга.
+create or replace function public.delete_room(p_room uuid) returns void
+language plpgsql volatile security definer set search_path = public as $$
+begin
+  if not public.is_host(p_room) then raise exception 'Удалить партию может только хозяин'; end if;
+  delete from public.game_results where room_id = p_room;
+  delete from public.rooms where id = p_room;
+end $$;
+
+-- Перенести уже сыгранные партии, которые ещё лежат на сервере.
+insert into public.game_results (room_id, code, created_at, finished_at, n, rows)
+select ps.room_id, r.code, r.created_at, r.updated_at, jsonb_array_length(ps.state->'result'->'order'),
+       (select jsonb_agg(jsonb_build_object(
+                  'name', ps.state->'result'->'rows'->(o.idx::text::int)->>'name',
+                  'total', (ps.state->'result'->'rows'->(o.idx::text::int)->>'total')::int,
+                  'bot', coalesce(ps.state->'result'->'rows'->(o.idx::text::int)->>'name', '') like '%(бот)%')
+                order by o.ord)
+          from jsonb_array_elements(ps.state->'result'->'order') with ordinality as o(idx, ord))
+from public.public_state ps join public.rooms r on r.id = ps.room_id
+where ps.state->>'phase' = 'over' and ps.state->'result' is not null
+on conflict (room_id) do nothing;
