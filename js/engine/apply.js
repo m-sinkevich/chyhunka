@@ -160,7 +160,7 @@ const TURN = {
     const { st } = ctx;
     if (!st.ticketDeck.length) fail('Колода маршрутов пуста');
     const offer = st.ticketDeck.splice(-Math.min(3, st.ticketDeck.length)).reverse();
-    const postOffer = st.cfg.modules.tourism ? st.postcardDeck.splice(-Math.min(2, st.postcardDeck.length)).reverse() : [];
+    const postOffer = st.cfg.modules.tourism && !st.cfg.postcardRace ? st.postcardDeck.splice(-Math.min(2, st.postcardDeck.length)).reverse() : [];
     st.stats[seat].ticketsDrawn++;
     st.pend.push({ seat, kind: 'keepTickets', offer, min: 1, postOffer });
     ctx.log(`${ctx.name(seat)} берёт маршруты`, 'all', { kind: 'tickets', count: offer.length });
@@ -177,7 +177,7 @@ const TURN = {
     ctx.log(`${ctx.name(seat)} берёт из ряда: ${got.map((t) => `${M.cities[M.tickets[t].from].name} — ${M.cities[M.tickets[t].to].name}`).join('; ')}`, 'all', { kind: 'tickets', count: got.length, row: true, tickets: got });
     st.stats[seat].ticketsDrawn++;
     // «Туризм»: вместе с маршрутами из ряда — 2 открытки на выбор, как при наборе из колоды
-    const postOffer = st.cfg.modules.tourism ? st.postcardDeck.splice(-Math.min(2, st.postcardDeck.length)).reverse() : [];
+    const postOffer = st.cfg.modules.tourism && !st.cfg.postcardRace ? st.postcardDeck.splice(-Math.min(2, st.postcardDeck.length)).reverse() : [];
     if (postOffer.length) { st.pend.push({ seat, kind: 'keepTickets', offer: [], min: 0, postOffer }); return; }
     finishAction(ctx);
   },
@@ -194,6 +194,7 @@ const TURN = {
     (st.stationsAt[a.city] ||= []).push(seat);
     st.stationsLeft[seat]--;
     ctx.log(`${ctx.name(seat)} ставит станцию: ${M.cities[a.city].name} (${cardsWord(k)})`, 'all', { kind: 'station', city: a.city, pay: { color: pay.color, n: pay.n, loco: pay.loco } });
+    if (st.pcRow) checkPcRace(ctx, seat);
     finishAction(ctx);
   },
 
@@ -367,9 +368,39 @@ function finalizeClaim(ctx, seat, r, pay, extra, use, raid) {
   }
   // соседи
   if (st.cfg.modules.neighbors) checkNeighbors(ctx, seat);
+  if (st.pcRow) checkPcRace(ctx, seat);
   st.ts.claimed = true;
   // путевая карта
   if (st.cfg.modules.routeCards && r.event) drawRouteCard(ctx, seat);
+}
+
+/** «Гонка за открытками»: открытка из открытого ряда достаётся первому, чья сеть (или станция) коснулась её города.
+ *  Новая открытка, чей город уже в чьей-то сети, сразу уходит в сброс — гонка идёт только за новыми местами. */
+export function pcTouch(M, st, seat, city) {
+  if ((st.stationsAt[city] || []).includes(seat)) return true;
+  for (const r of M.adj[city] || []) if (st.claims[r.id] === seat) return true;
+  return false;
+}
+function refillPcRow(ctx) {
+  const { st, M } = ctx;
+  while (st.pcRow.length < 3 && st.postcardDeck.length) {
+    const id = st.postcardDeck.pop();
+    const city = M.postcards[id].city;
+    if (st.players.some((_, s) => pcTouch(M, st, s, city))) { ctx.log(`Открытка «${M.cities[city].name}» уходит в сброс: город уже посещён`, 'all', { kind: 'postcard', city }); continue; }
+    st.pcRow.push(id);
+  }
+}
+function checkPcRace(ctx, seat) {
+  const { st, M } = ctx;
+  const won = st.pcRow.filter((id) => pcTouch(M, st, seat, M.postcards[id].city));
+  if (!won.length) return;
+  st.pcRow = st.pcRow.filter((id) => !won.includes(id));
+  for (const id of won) {
+    const p = M.postcards[id];
+    st.pcWon[seat].push(id);
+    ctx.log(`${ctx.name(seat)} первым добрался до города ${M.cities[p.city].name} — открытка +${p.points} очк.`, 'all', { kind: 'postcard', city: p.city, points: p.points, won: id });
+  }
+  refillPcRow(ctx);
 }
 
 function checkNeighbors(ctx, seat) {

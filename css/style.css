@@ -463,3 +463,4 @@ body.home .homefoot { position: fixed; left: 50%; bottom: 10px; transform: trans
 .nb { font-size: 12px; padding: 1px 7px; border-radius: 10px; border: 1px solid #c9b48e; color: #8a7a62; cursor: default; }
 .nb.ok { background: #2e7d32; border-color: #2e7d32; color: #fff; font-weight: 700; }
 .nb.half { background: #fff3c4; border-color: #d6a72a; color: #6b4e00; }
+label.opt.sub { display: flex; gap: 8px; align-items: flex-start; padding: 2px 0 6px 22px; } label.opt.sub small { display: block; color: var(--muted); font-size: 12px; }

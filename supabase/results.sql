@@ -1,5 +1,9 @@
--- «Чыгунка» 1.16 — общий рейтинг: итоги законченных партий хранятся на сервере.
--- Выполнить в Supabase → SQL Editor (повторный запуск безопасен). Входит и в schema.sql.
+-- «Чыгунка» — обновление базы до 1.17 (повторный запуск безопасен). Входит и в schema.sql.
+-- 1.16: общий рейтинг — итоги законченных партий хранятся на сервере.
+-- 1.17: характер бота в уровне («expert.tourist»).
+
+alter table public.seats drop constraint if exists seats_bot_level_check;
+alter table public.seats add constraint seats_bot_level_check check (bot_level ~ '^(easy|medium|mainline|strong|expert)(\.[a-z]+)?$');
 
 create table if not exists public.game_results (
   room_id     uuid primary key,

@@ -40,6 +40,10 @@ export function ticketPart(M, st, seat, net) {
 }
 
 export function postcardPart(M, st, seat, net) {
+  if (st.pcWon) {   // «Гонка за открытками»: только взятые открытки, без минусов
+    const rows = st.pcWon[seat].map((id) => ({ id, done: true, points: M.postcards[id].points }));
+    return { rows, total: rows.reduce((s, r) => s + r.points, 0) };
+  }
   const comp = components(net);
   const rows = st.postcards[seat].map((id) => {
     const p = M.postcards[id];

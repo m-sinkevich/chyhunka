@@ -15,10 +15,24 @@ const CFG = {
 
 export const SMART_TUNE = {};   // для экспериментов в турнирах
 
+// Характеры ботов: поправки к весам. Пустой — сбалансированный.
+// insure — сколько «запасных» карт (того же цвета или Локомотивов) держать, прежде чем идти на погранпереход.
+export const STYLES = {
+  '': { name: 'Обычный', desc: 'сбалансированная игра' },
+  tourist: { name: 'Турист', desc: 'собирает открытки и конечные станции, часто ставит короткие перегоны ради касания города', pcW: 1.5, termW: 1.4, keepPc: 4, takeMore: 0.7, shortW: 0.5 },
+  border: { name: 'Пограничник', desc: 'тянется к границе: погранпереходы, «Соседи», цель «Пограничник» — но только со страховкой', borderW: 2, nbW: 1.7 },
+  express: { name: 'Магистральщик', desc: 'длинные перегоны и сквозной экспресс', longW: 0.9, chainW: 1.7 },
+  blocker: { name: 'Перехватчик', desc: 'занимает перегоны, нужные соперникам', contest: 2.2, blockW: 1.4 },
+  careful: { name: 'Осторожный', desc: 'берёт меньше маршрутов, бережёт Локомотивы, на погранпереход — только с запасом', takeMore: 0.55, insureAdd: 1, locoSave: 1.4 },
+  gambler: { name: 'Азартный', desc: 'берёт много маршрутов и рискует на границе', takeMore: 0.95, insureAdd: -1, slackNeed: 9 },
+};
+
 class Smart extends BotContext {
-  constructor(E, v, legal, rng, level) {
+  constructor(E, v, legal, rng, level, style = '') {
     super(E, v, legal, rng);
-    this.P = { ...(CFG[level] || CFG.strong), ...SMART_TUNE };
+    // страховка на погранпереходе: в дуэли — 2 запасные карты, в общей партии — 1 (по турнирам ботов это сильнее всего)
+    this.P = { insure: v.n <= 2 ? 2 : 1, shortW: 0, ...(CFG[level] || CFG.strong), ...(STYLES[style] || {}), ...SMART_TUNE };
+    this.P.insure = Math.max(0, this.P.insure + (this.P.insureAdd || 0));
     this.level = level;
     const tr = v.trains.filter((_, i) => i !== v.me);
     this.minOpp = tr.length ? Math.min(...tr) : 45;
@@ -85,6 +99,13 @@ class Smart extends BotContext {
       const p = M.postcards[id];
       if (!this.touched(p.city)) list.push({ kind: 'card', a: p.city, pts: p.points, id });
     }
+    if (v.pcRow) for (const id of v.pcRow) {   // «Гонка за открытками»: открытые открытки рядом с сетью — тоже цель
+      const p = M.postcards[id];
+      if (this.touched(p.city)) continue;
+      const net = this.networkCities(new Map());
+      const pl = net.length ? this.path(net, p.city, new Map()) : null;
+      if (pl && pl.cost <= (this.P.keepPc ?? 3) + 1) list.push({ kind: 'card', a: p.city, pts: p.points * 0.8, id });
+    }
     if (!extraTickets.length) { const nb = this.nbGoal(); if (nb) list.push(nb); }
     return list;
   }
@@ -145,13 +166,15 @@ class Smart extends BotContext {
     const { M, v, me } = this;
     let s = 0;
     // конечная станция
-    if (v.cfg.modules.terminus) for (const c of [r.from, r.to]) if (c in (v.terminus || {}) && v.terminus[c] == null) s += 3;
+    if (v.cfg.modules.terminus) for (const c of [r.from, r.to]) if (c in (v.terminus || {}) && v.terminus[c] == null) s += (3 + (r.length <= 2 ? 1.5 * (this.P.shortW ?? 1) : 0)) * (this.P.termW ?? 1);
     // путевая карта на перегоне
     if (v.cfg.modules.routeCards && r.event) s += 0.8;
     // открытки
-    if (v.cfg.modules.tourism) for (const id of v.postcards[me] || []) { const p = M.postcards[id]; if ((p.city === r.from || p.city === r.to) && !this.touched(p.city)) s += p.points * 1.6; }
+    if (v.cfg.modules.tourism) for (const id of v.postcards[me] || []) { const p = M.postcards[id]; if ((p.city === r.from || p.city === r.to) && !this.touched(p.city)) s += (p.points * 1.6 + (r.length <= 2 ? 2 * (this.P.shortW ?? 1) : 0)) * (this.P.pcW ?? 1); }
+    // гонка за открытками: успеть первым (соперник может забрать её раньше)
+    if (v.pcRow) for (const id of v.pcRow) { const p = M.postcards[id]; if ((p.city === r.from || p.city === r.to) && !this.touched(p.city)) s += (p.points * 1.3 + (r.length <= 2 ? 2 : 0)) * (this.P.pcW ?? 1); }
     // «Соседи»: новые страны в сети через Беларусь (окружная не считается)
-    if (v.cfg.modules.neighbors && !r.ring) s += this.neighborGain(r);
+    if (v.cfg.modules.neighbors && !r.ring) s += this.neighborGain(r) * (this.P.nbW ?? 1);
     // цели
     for (const gid of v.goals.open || []) {
       if (v.goals.race && v.goals.race[gid] != null) continue;
@@ -159,11 +182,11 @@ class Smart extends BotContext {
       switch (gid) {
         case 'g_capital': if (r.from === 'minsk' || r.to === 'minsk') s += 1.6 * k; break;
         case 'g_vilnius': if (r.from === 'vilnius' || r.to === 'vilnius') s += 2 * k; break;
-        case 'g_border': if (M.isBorder(r)) s += 1.5 * k; break;
+        case 'g_border': if (M.isBorder(r)) s += 1.5 * k * (this.P.borderW ?? 1); break;
         case 'g_polesie': if (POLESIE.includes(r.from) || POLESIE.includes(r.to)) s += 0.35 * r.length * k; break;
         case 'g_ring': if (r.ring) s += 0.5 * r.length * k; break;
         case 'g_local': for (const c of [r.from, r.to]) if (!this.touched(c)) s += 0.4 * k; break;
-        case 'g_express': if (M.touchesBelarus(r) && this.extendsNet(r)) s += 0.25 * r.length * k; break;
+        case 'g_express': if (M.touchesBelarus(r) && this.extendsNet(r)) s += 0.25 * r.length * k * (this.P.chainW ?? 1); break;
         default: break;
       }
     }
@@ -233,7 +256,7 @@ class Smart extends BotContext {
     const { M, v, me } = this;
     const r = M.routes[a.route];
     const p = a.pay;
-    let val = M.scoreFor(r.length) + (r.electrified && !r.ghost ? 1 : 0) + this.chainBonus(a);
+    let val = M.scoreFor(r.length) + (r.electrified && !r.ghost ? 1 : 0) + this.chainBonus(a) * (this.P.chainW ?? 1);
     const inPlan = plan.planned.get(r.id);
     if (inPlan) {
       val += 4 + Math.min(inPlan, 30) * 0.45 + r.length * 0.6;
@@ -246,15 +269,41 @@ class Smart extends BotContext {
       if (r.length <= 2) val -= 1.5;
     }
     val += this.moduleBonus(r) * (this.P.modW ?? 1) + (this.P.longW || 0) * Math.max(0, r.length - 3);
+    val -= this.tunnelRisk(r, p);
+    if (this.P.blockW) val += this.blockValue(r) * this.P.blockW;
     // цена карт: Локомотивы и цвета, нужные плану
     const need = this.need(plan);
-    val -= p.loco * (this.endSoon ? 0.6 : 2.2);
+    val -= p.loco * (this.endSoon ? 0.6 : 2.2) * (this.P.locoSave ?? 1);
     if (p.n && need[p.color]) val -= Math.max(0, p.n - Math.max(0, this.hand[p.color] - need[p.color])) * 0.5;
     // вагоны: не оставлять «дыру» в 1–2 вагона, если план ещё не закончен
     const left = this.myTrains - r.length;
     if (left < 0) return -Infinity;
     if (left < plan.cost - (inPlan ? r.length : 0) && !inPlan) val -= 6;
     return val;
+  }
+  /** Погранконтроль: живые игроки идут на погранпереход, только когда в руке есть запас (та же масть или Локомотив) —
+   *  иначе доплату (в среднем 0,7 карты, хотя бы одна — в половине случаев) нечем закрыть и ход пропадает. */
+  tunnelRisk(r, p) {
+    const { v, me, hand } = this;
+    if (!r.tunnel || r.ghost) return 0;
+    if ((v.routeCards?.[me] || []).includes('e5')) return 0;   // «Дипломатический коридор» в руке
+    const spare = (p.color ? hand[p.color] - p.n : 0) + hand.loco - p.loco;
+    const need = this.P.insure ?? 1;
+    if (spare >= need) return 0;
+    return (need - spare) * (this.endSoon ? 1 : 3.2);
+  }
+  /** Перехват: свободный перегон, оба конца которого касаются сети одного соперника (скорее всего, ему нужен). */
+  blockValue(r) {
+    const { M, v, me } = this;
+    if (!this.free(r)) return 0;
+    let best = 0;
+    for (let s = 0; s < v.n; s++) {
+      if (s === me) continue;
+      const touch = (c) => M.adj[c].some((x) => v.claims[x.id] === s);
+      if (touch(r.from) && touch(r.to)) best = Math.max(best, 2 + (r.length <= 2 ? 1.5 : 0));
+      else if (touch(r.from) || touch(r.to)) best = Math.max(best, r.length <= 2 ? 0.6 : 0);
+    }
+    return best;
   }
   completes(r) {
     const { M, v, me } = this;
@@ -395,7 +444,7 @@ class Smart extends BotContext {
       if (d) { const pl = net.size ? this.path([...net], p.city, plan.planned) : null; d = pl ? pl.cost : 99; }
       return { id, d, pts: p.points };
     }).sort((a, b) => (a.d - a.pts * 0.3) - (b.d - b.pts * 0.3));
-    const keep = scored.filter((s) => s.d <= 3).map((s) => s.id);
+    const keep = scored.filter((s) => s.d <= (this.P.keepPc ?? 3)).map((s) => s.id);
     for (const s of scored) if (keep.length < min && !keep.includes(s.id)) keep.push(s.id);
     return keep;
   }
@@ -494,7 +543,8 @@ class Smart extends BotContext {
         const dip = this.legal.find((x) => x.diplomat);
         // доплачивать, если перегон в плане или конец близко; иначе беречь Локомотивы; дорогую доплату — «Дипломатическим коридором»
         if (dip && (inPlan || this.endSoon) && (!pays.length || pays[0].pay.loco > 0 || pend.extra >= 2)) return dip;
-        if (pays.length && (inPlan || this.endSoon || pays[0].pay.loco === 0)) return pays[0];
+        // отказ = потерянный ход и карты в руке «засвечены»; живые игроки почти всегда доплачивают, если есть чем
+        if (pays.length && (inPlan || this.endSoon || pays[0].pay.loco <= (this.P.payLoco ?? 1))) return pays[0];
         return this.legal.find((x) => x.decline) || pays[0];
       }
       case 'keep': return { type: 'keep', seat: this.me, tickets: this.pickTickets(a.offer, a.min), postcards: this.pickPostcards(a.postOffer || [], 0) };
@@ -513,8 +563,8 @@ class Smart extends BotContext {
 }
 
 export function smartMove(level) {
-  return (E, v, legal, rng) => {
-    const b = new Smart(E, v, legal, rng, level);
+  return (E, v, legal, rng, style = '') => {
+    const b = new Smart(E, v, legal, rng, level, style);
     const s = b.special();
     if (s !== undefined) return s;
     if (b.P.mode === 'mediumPlan') return mediumTurn(b, b.netPlan().planned);

@@ -163,7 +163,11 @@ export function initState(M, cfgIn, players, seed) {
   // туризм
   if (cfg.modules.tourism) {
     st.postcardDeck = shuffle(st, M.map.tourist.map((p) => p.id));
-    for (let p = 0; p < n; p++) st.setup.postcards[p] = { offer: st.postcardDeck.splice(-3), min: 1 };
+    if (cfg.postcardRace) {   // «Гонка за открытками»: в игре 2n+2 открыток, 3 из них открыты
+      st.postcardDeck = st.postcardDeck.slice(-(cfg.pcRaceDeck || 2 * n + 2));   // 2 игрока — 6, 3 — 8, 4 — 10, 5 — 12
+      st.pcRow = st.postcardDeck.splice(-3); st.pcWon = Array.from({ length: n }, () => []);
+    }
+    else for (let p = 0; p < n; p++) st.setup.postcards[p] = { offer: st.postcardDeck.splice(-3), min: 1 };
   }
   // цели: 3 случайные (или выбранные хозяином), 2 открыты сразу
   if (cfg.goals !== 'off') {

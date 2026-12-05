@@ -2,7 +2,7 @@
 import { h, fill, modal } from './dom.js';
 import { TICKET_SETS, MODULES, PRESETS } from '../engine/index.js';
 
-export const DEFAULT_CFG = { tickets: 'base', goals: 'random', modules: { routeCards: true, terminus: true }, trains: 45, chain: true, strictHistorical: false, quick: false, fairDeal: true, spreadTickets: false, doubles3: false, goalRace: false, duel: 'auto', randomOrder: true, turnTimer: 0 };
+export const DEFAULT_CFG = { tickets: 'base', goals: 'random', modules: { routeCards: true, terminus: true }, trains: 45, chain: true, strictHistorical: false, quick: false, fairDeal: true, spreadTickets: false, doubles3: false, goalRace: false, postcardRace: false, duel: 'auto', randomOrder: true, turnTimer: 0 };
 
 export function settingsForm(M, cfgIn, { editable = true, players = 2, onChange, online = true } = {}) {
   const cfg = JSON.parse(JSON.stringify({ ...DEFAULT_CFG, ...cfgIn, modules: { ...DEFAULT_CFG.modules, ...(cfgIn?.modules || {}) } }));
@@ -30,6 +30,8 @@ export function settingsForm(M, cfgIn, { editable = true, players = 2, onChange,
           set(patch);
         } }),
         h('span', m.name, h('small', m.hint))))),
+      cfg.modules.tourism ? h('label.opt.sub', h('input', { type: 'checkbox', disabled: dis, checked: !!cfg.postcardRace, onchange: (e) => set({ postcardRace: e.target.checked }) }),
+        h('span', '↳ Гонка за открытками', h('small', 'Вместо тайных открыток — 3 открытые: каждую забирает первый, чья сеть (или станция) коснулась города, и сразу получает её очки. Минусов нет. В игре 2×игроков+2 открыток.'))) : null,
       h('label.field', h('span', 'Цели'), h('select', { disabled: dis, onchange: (e) => set({ goals: e.target.value === 'pick' ? pickDefault(M, cfg) : e.target.value }) },
         h('option', { value: 'random', selected: goalMode === 'random' }, '3 случайные из 9 (2 сразу, третья позже)'),
         h('option', { value: 'pick', selected: goalMode === 'pick' }, 'Выбрать 3 цели'),

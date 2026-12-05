@@ -14,7 +14,7 @@ import { components, routeBlock, goalMetric, goalTrail, ownRoutes, neighborCount
 import { smartMove } from '../bots/smart.js';
 import { makeRng } from '../engine/rng.js';
 import { CARD_TYPES, COLOR_NAMES, RACE_THRESHOLDS } from '../engine/data.js';
-import { BOTS } from '../bots/index.js';
+import { BOTS, STYLES } from '../bots/index.js';
 import { getPref, setPref, dropSession, clearOffline, patchSession } from '../net/sessions.js';
 import { icon } from './icons.js';
 import { prefs, settingsDialog } from './prefs.js';
@@ -22,7 +22,7 @@ import { fly, bump, splash } from './anim.js';
 import { showRules, ruleLink, initRules } from './rules.js';
 import { playerColor } from '../net/room.js';
 
-const KIND_ICON = { draw: 'cards', claim: 'wagon', tickets: 'ticket', keep: 'keep', station: 'station', swap: 'swap', tunnel: 'customs', routeCard: 'question', goal: 'trophy', lastRound: 'clock', over: 'finish', turn: 'arrow', depot: 'depot', warehouse: 'warehouse', raid: 'warehouse', terminus: 'flag', neighbors: 'neighbor', discard: 'cards', give: 'cards', pass: 'pass', chat: 'chat' };
+const KIND_ICON = { postcard: 'postcard', draw: 'cards', claim: 'wagon', tickets: 'ticket', keep: 'keep', station: 'station', swap: 'swap', tunnel: 'customs', routeCard: 'question', goal: 'trophy', lastRound: 'clock', over: 'finish', turn: 'arrow', depot: 'depot', warehouse: 'warehouse', raid: 'warehouse', terminus: 'flag', neighbors: 'neighbor', discard: 'cards', give: 'cards', pass: 'pass', chat: 'chat' };
 const KIND_RULE = { draw: 'draw', claim: 'scoring', tunnel: 'tunnel', station: 'stations', tickets: 'tickets', keep: 'tickets', goal: 'goals', routeCard: 'm-routecards', lastRound: 'end', over: 'end', depot: 'm-depots', warehouse: 'm-depots', raid: 'm-depots', terminus: 'm-terminus', neighbors: 'm-neighbors', swap: 'swap' };
 
 export class GameScreen {
@@ -197,9 +197,11 @@ export class GameScreen {
     const stat = (ic, val, title) => h('span.st', { title }, icon(ic, title, 14), ' ', val);
     const top = Math.max(...v.score);
     const lead = v.phase === 'over' && v.result ? [v.result.order[0]] : top > 0 ? v.score.map((x, i) => (x === top ? i : -1)).filter((i) => i >= 0) : [];
-    const botBadge = (level) => {
+    const botBadge = (lvStyle) => {
+      const [level, style = ''] = String(lvStyle || '').split('.');
       const B = BOTS[level] || { name: 'бот', rank: 0, desc: '' };
-      const tip = `Бот «${B.name}»` + (B.rank ? ` — уровень ${B.rank} из 4` : '') + (B.desc ? `: ${B.desc}` : '');
+      const S = style && STYLES[style];
+      const tip = `Бот «${B.name}»` + (B.rank ? ` — уровень ${B.rank} из 4` : '') + (B.desc ? `: ${B.desc}` : '') + (S ? `. Характер «${S.name}»: ${S.desc}` : '');
       return h('span.botlv', { title: tip, 'aria-label': tip }, icon(BOTS[level] ? 'bot_' + level : 'bot', null, 20));
     };
     const wonGoals = (s) => (v.phase === 'over' && v.result ? v.result.rows[s].goals.map((g) => ({ G: M.goals[g.id], pts: g.points, shared: g.shared || 1 })) : v.goals.open.filter((g) => v.goals.race[g] === s).map((g) => ({ G: M.goals[g], pts: M.goals[g].points, shared: 1 })));
@@ -216,7 +218,7 @@ export class GameScreen {
         stat('ticket', v.ticketCounts[s], 'Маршрутов (какие — видно только владельцу)'),
         v.cfg.stations > 0 ? stat('station', v.stationsLeft[s], 'Станций осталось; неиспользованная в конце даёт +3') : null,
         (() => { const tk = Object.entries(v.terminus || {}).filter(([, x]) => x === s).map(([c]) => M.cities[c].name); return tk.length ? h('span.st', { title: `Жетоны конечных станций (по 3 очка в конце): ${tk.join(', ')}` }, h('span.tokdot', { style: { background: playerColor(p.color) } }), ' ', tk.length) : null; })(),
-        v.cfg.modules.tourism ? stat('postcard', v.postcardCounts[s], 'Туристических открыток') : null,
+        v.cfg.modules.tourism ? (v.pcWon ? stat('postcard', `${v.pcWon[s].length}·+${v.pcWon[s].reduce((a, id) => a + M.postcards[id].points, 0)}`, 'Взято открыток в гонке и их очки') : stat('postcard', v.postcardCounts[s], 'Туристических открыток')) : null,
         v.cfg.modules.routeCards && v.routeCardCounts[s] ? stat('question', v.routeCardCounts[s], 'Путевых карт на руке') : null,
         v.cfg.modules.depots ? stat('warehouse', v.warehouseCounts[s], 'Карт на складе игрока (1921)') : null,
         v.cfg.modules.depots ? stat('depot', v.depotsHome[s], 'Депо у склада: больше всех в конце — +10') : null,
@@ -409,6 +411,11 @@ export class GameScreen {
     const canUp = (i) => draws.some((a) => a.source === 'up' && a.index === i);
     const canDeck = draws.some((a) => a.source === 'deck');
     const R = clear(this.right);
+    if (v.pcRow) {   // «Гонка за открытками»: открытый ряд — забирает первый, кто коснётся города
+      R.append(h('h4', 'Гонка за открытками ', h('span.small.muted', `· в колоде ${v.postcardDeckCount ?? ''}`)),
+        h('div.pcards.pcrow', v.pcRow.map((id) => { const el = postcardEl(M, id, { onenter: () => this.highlight([M.postcards[id].city], true), onleave: () => this.highlight([]) }); el.title = tr(`Первый, чья сеть или станция коснётся города ${M.cities[M.postcards[id].city].name}, получит ${M.postcards[id].points} очк.`); el.addEventListener('dblclick', () => cityDialog(this, M.postcards[id].city)); return el; })),
+        !v.pcRow.length ? h('div.small.muted', 'Открытки закончились') : '');
+    }
     R.append(h('h4', 'Открытые карты'));
     R.append(h('div.market', v.faceUp.map((c, i) => cardEl(M, c, { off: !canUp(i), onclick: () => this.draw({ source: 'up', index: i }) })),
       backEl(`Колода\n${v.deckCount}`, { off: !canDeck, onclick: () => this.draw({ source: 'deck' }), title: 'Взять карту вслепую' })));
@@ -466,7 +473,11 @@ export class GameScreen {
       if (this.warnReady) toast(`⚠ Маршрут ${M.cities[M.tickets[id].from].name} — ${M.cities[M.tickets[id].to].name} ` + (risk.via ? `заблокирован. Спасти можно станцией в городе ${M.cities[risk.via.city].name}` : 'невозможен'), 'err', 7000);
     }
     this.warnReady = true;
-    if (v.cfg.modules.tourism) {
+    if (v.cfg.modules.tourism && v.pcWon) {   // «Гонка за открытками»: взятые открытки
+      const won = v.pcWon[me] || [];
+      if (won.length) B.append(h('div.pczone', h('h4', `Открытки (${won.length}) · +${won.reduce((a, id) => a + M.postcards[id].points, 0)}`),
+        h('div.pcards', won.map((id) => postcardEl(M, id, { done: true, onenter: () => this.highlight([M.postcards[id].city], true), onleave: () => this.highlight([]) })))));
+    } else if (v.cfg.modules.tourism) {
       const pcs = v.postcards[me] || [];
       const mk = (id, done) => { const el = postcardEl(M, id, { done, onenter: () => this.highlight([M.postcards[id].city], true), onleave: () => this.highlight([]) }); el.addEventListener('dblclick', () => cityDialog(this, M.postcards[id].city)); return el; };
       const closed = pcs.filter((id) => this.touches(M.postcards[id].city)), open = pcs.filter((id) => !closed.includes(id));

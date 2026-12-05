@@ -155,7 +155,7 @@ export function goalMetric(M, st, seat, gid, net) {
     case 'g_express': return longestTrail(M, own.filter((r) => M.touchesBelarus(r))); // внутренние и приграничные перегоны; окружная (оба конца за границей) не считается
     case 'g_ring': return longestTrail(M, own.filter((r) => r.ring));
     case 'g_globe': return st.tickets[seat].filter((t) => comp.same(M.tickets[t].from, M.tickets[t].to)).length;
-    case 'g_tourist': return st.postcards[seat].filter((p) => comp.has(M.postcards[p].city)).length;
+    case 'g_tourist': return st.pcWon ? st.pcWon[seat].length : st.postcards[seat].filter((p) => comp.has(M.postcards[p].city)).length;
     case 'g_local': { const s = new Set(); for (const r of own) { s.add(r.from); s.add(r.to); } return s.size; }
     case 'g_capital': return own.filter((r) => r.from === 'minsk' || r.to === 'minsk').length;
     case 'g_border': return own.filter((r) => M.isBorder(r)).length;

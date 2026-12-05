@@ -4220,7 +4220,7 @@
   {
    "id": "p_minsk",
    "city": "minsk",
-   "points": 3,
+   "points": 2,
    "reach": 0.83
   },
   {
@@ -4256,19 +4256,19 @@
   {
    "id": "p_baranovichi",
    "city": "baranovichi",
-   "points": 3,
+   "points": 2,
    "reach": 0.7
   },
   {
    "id": "p_orsha",
    "city": "orsha",
-   "points": 3,
+   "points": 2,
    "reach": 0.68
   },
   {
    "id": "p_polotsk",
    "city": "polotsk",
-   "points": 3,
+   "points": 4,
    "reach": 0.53
   },
   {
@@ -4346,7 +4346,7 @@
   {
    "id": "p_pinsk",
    "city": "pinsk",
-   "points": 5,
+   "points": 6,
    "reach": 0.27
   },
   {
@@ -4370,7 +4370,7 @@
   {
    "id": "p_rechitsa",
    "city": "rechitsa",
-   "points": 5,
+   "points": 6,
    "reach": 0.29
   },
   {

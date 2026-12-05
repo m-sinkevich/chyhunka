@@ -2,7 +2,8 @@
 import { easyMove } from './easy.js';
 import { mediumMove } from './medium.js';
 import { mainlineMove } from './mainline.js';
-import { smartMove } from './smart.js';
+import { smartMove, STYLES } from './smart.js';
+export { STYLES };
 
 export const BOTS = {
   easy: { name: 'Лёгкий', rank: 1, desc: 'делает ошибки', move: easyMove },
@@ -19,7 +20,8 @@ export function botAction(E, st, seat, level, rng) {
   const v = E.view(st, seat);
   const t0 = Date.now();
   let a = null;
-  try { a = (BOTS[level] || BOTS.medium).move(E, v, legal, rng); } catch (e) { console.warn('бот ошибся', e); }
+  const [lv, style = ''] = String(level || '').split('.');   // «expert.tourist» — уровень и характер
+  try { a = (BOTS[lv] || BOTS.medium).move(E, v, legal, rng, style); } catch (e) { console.warn('бот ошибся', e); }
   const ms = Date.now() - t0;
   if (ms > 300) console.warn(`бот думал ${ms} мс`);
   if (!a || a.template) a = fallback(legal, seat);

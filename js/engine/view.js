@@ -35,7 +35,7 @@ export function view(M, st, seat) {
     score: st.score, claims: st.claims, removed: st.removed,
     tickets: st.tickets.map((t, s) => (mine(s) ? t : null)), ticketCounts: counts(st.tickets),
     ticketDeckCount: st.ticketDeck.length, ticketRow: st.ticketRow,
-    postcards: st.postcards.map((t, s) => (mine(s) ? t : null)), postcardCounts: counts(st.postcards),
+    postcards: st.postcards.map((t, s) => (mine(s) ? t : null)), postcardCounts: counts(st.postcards), pcRow: st.pcRow || null, pcWon: st.pcWon || null, postcardDeckCount: st.postcardDeck.length,
     goals: { open: st.goals.ids.slice(0, st.goals.open), total: st.goals.ids.length, race: st.goals.race },
     routeCards: st.routeCards.map((t, s) => (mine(s) ? t : null)), routeCardCounts: counts(st.routeCards),
     routeCardDeckCount: st.routeCardDeck.length, routeCardsUsed: st.routeCardsUsed || st.players.map(() => []),

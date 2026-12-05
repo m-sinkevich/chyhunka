@@ -329,3 +329,18 @@ test('честная раздача: стартовые суммы очков в
     assert.ok(s.every((x) => Math.abs(x - avg) <= avg * 0.1), JSON.stringify(s));
   }
 });
+
+test('гонка за открытками: открытку забирает первый, кто коснулся города; в подсчёте только взятые', () => {
+  let st = E.init({ modules: { tourism: true }, postcardRace: true }, [{ name: 'A', color: 'red' }, { name: 'B', color: 'blue' }, { name: 'C', color: 'green' }], 4242);
+  assert.equal(st.pcRow.length, 3);
+  assert.equal(st.pcRow.length + st.postcardDeck.length, 8, '2×3+2 открыток');
+  assert.ok(!Object.keys(st.setup.postcards).length, 'тайных открыток нет');
+  const id = st.pcRow[0]; const city = E.M.postcards[id].city;
+  const r = E.M.adj[city][0];
+  st.claims[r.id] = 1;   // B «касается» города, проверка при следующем захвате/станции
+  const fs0 = E.finalScore(st);
+  assert.equal(fs0.rows[1].parts.postcards, 0);
+  st.pcWon[1].push(id); st.pcRow.shift();
+  const fs = E.finalScore(st);
+  assert.equal(fs.rows[1].parts.postcards, E.M.postcards[id].points);
+});

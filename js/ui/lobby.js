@@ -3,7 +3,29 @@ import { tr } from '../i18n.js';
 import { h, clear, toast, copyText } from './dom.js';
 import { settingsForm, DEFAULT_CFG } from './settings.js';
 import { PLAYER_COLORS, PLAYER_COLOR_NAMES, playerColor } from '../net/room.js';
-import { BOTS } from '../bots/index.js';
+import { BOTS, STYLES } from '../bots/index.js';
+
+// Боты по умолчанию: имя и характер (характер действует у «Сильного» и «Эксперта»)
+export const BOT_PRESETS = [
+  { name: 'Янка', style: 'tourist' }, { name: 'Алеся', style: 'careful' }, { name: 'Язэп', style: 'border' },
+  { name: 'Паўлінка', style: 'blocker' }, { name: 'Кастусь', style: 'express' },
+];
+const SMART = ['strong', 'expert'];
+const splitLevel = (lv) => { const [level, style = ''] = String(lv || 'medium').split('.'); return { level, style }; };
+const joinLevel = (level, style) => (SMART.includes(level) && style ? `${level}.${style}` : level);
+const baseName = (name) => String(name || '').replace(/\s*\(бот\)\s*$/, '').trim();
+const fullName = (name) => `${(baseName(name) || 'Бот').slice(0, 16)} (бот)`;
+/** Поля бота: имя, уровень, характер. onChange({ name?, level? }) — level уже в виде «expert.tourist». */
+function botControls(name, lv, onChange, editable = true) {
+  const { level, style } = splitLevel(lv);
+  return [
+    h('input.botname', { value: baseName(name), maxlength: 16, disabled: !editable, title: 'Имя бота', style: { width: '110px' }, onchange: (e) => onChange({ name: fullName(e.target.value) }) }),
+    ' ',
+    h('select', { disabled: !editable, title: 'Сила бота', onchange: (e) => onChange({ level: joinLevel(e.target.value, style) }) }, Object.entries(BOTS).map(([k, b]) => h('option', { value: k, selected: level === k }, b.name))),
+    SMART.includes(level) ? [' ', h('select', { disabled: !editable, title: 'Характер: ' + Object.values(STYLES).map((x) => `${x.name} — ${x.desc}`).join('; '), onchange: (e) => onChange({ level: joinLevel(level, e.target.value) }) },
+      Object.entries(STYLES).map(([k, x]) => h('option', { value: k, selected: style === k, title: x.desc }, x.name)))] : null,
+  ];
+}
 import { getPref } from '../net/sessions.js';
 
 const COLOR_KEYS = Object.keys(PLAYER_COLORS);
@@ -17,12 +39,12 @@ export function renderLobby(root, app, lobby, session) {
   const M = app.E.M;
   let form = null; let saveT = null; let formPlayers = 0; let renderStart = () => {};
   const saveCfg = (cfg) => { clearTimeout(saveT); saveT = setTimeout(() => lobby.save(cfg, null).catch((e) => toast(e.message, 'err')), 400); };
-  const BOT_NAMES = ['Янка', 'Алеся', 'Язэп', 'Паўлінка', 'Кастусь'];
-  const botName = (seat) => `${BOT_NAMES[seat % 5]} (бот)`;
-  const seatPayload = (s, patch) => ({ seat: s.seat, kind: s.kind, bot_level: s.bot_level, color: s.color, name: s.kind === 'bot' ? botName(s.seat) : undefined, ...patch });
+  const preset = (seat) => BOT_PRESETS[(seat + 4) % 5];
+  const botName = (s) => (s.name && / \(бот\)$/.test(s.name) ? s.name : fullName(preset(s.seat).name));
+  const seatPayload = (s, patch) => ({ seat: s.seat, kind: s.kind, bot_level: s.bot_level, color: s.color, name: s.kind === 'bot' ? botName(s) : undefined, ...patch });
   const setSeat = async (s, patch) => {
     if (patch.kind === 'bot' && !s.bot_level) patch.bot_level = 'medium';
-    if (patch.bot_level || patch.kind === 'bot') patch.name = botName(s.seat);
+    if (patch.kind === 'bot' && s.kind !== 'bot') patch.name = fullName(preset(s.seat).name);
     const list = [seatPayload(s, patch)];
     if (patch.color) { // поменяться цветом, если он занят
       const other = lobby.seats.find((x) => x.seat !== s.seat && x.kind !== 'closed' && x.color === patch.color);
@@ -44,12 +66,12 @@ export function renderLobby(root, app, lobby, session) {
       const online = s.kind === 'bot' || lobby.online.has(s.seat) || mine;
       let who;
       if (s.kind === 'closed') who = h('span.muted', 'закрыто');
-      else if (s.kind === 'bot') who = h('span', '🤖 ', s.name || 'Бот');
+      else if (s.kind === 'bot') who = isHost ? h('span', '🤖 ', botControls(s.name, s.bot_level, (p) => setSeat(s, p.level ? { bot_level: p.level } : { name: p.name }))) : h('span', '🤖 ', s.name || 'Бот', (() => { const st = STYLES[splitLevel(s.bot_level).style]; return st && splitLevel(s.bot_level).style ? h('span.small.muted', ` · ${st.name}`) : null; })());
       else if (s.uid) who = mine ? h('input', { value: s.name || '', maxlength: 20, style: { width: '140px' }, onchange: (e) => lobby.setMe(e.target.value, null).catch((x) => toast(x.message, 'err')) }) : h('span', s.name || 'Игрок', ' ', h('span.on' + (online ? '.yes' : ''), { class: 'dot', style: { width: '8px', height: '8px', background: online ? '#3BB54A' : '#aaa' } }));
       else who = h('span.muted', 'ждём игрока…');
       const kindSel = isHost && s.seat !== 0 ? h('select', { onchange: (e) => setSeat(s, { kind: e.target.value }) },
         h('option', { value: 'human', selected: s.kind === 'human' }, 'Человек'), h('option', { value: 'bot', selected: s.kind === 'bot' }, 'Бот'), h('option', { value: 'closed', selected: s.kind === 'closed' }, 'Закрыто')) : null;
-      const lvlSel = isHost && s.kind === 'bot' ? h('select', { onchange: (e) => setSeat(s, { bot_level: e.target.value }) }, Object.entries(BOTS).map(([k, b]) => h('option', { value: k, selected: s.bot_level === k }, b.name))) : null;
+      const lvlSel = null;   // уровень и характер — рядом с именем бота
       const col = s.kind === 'closed' ? null : (isHost || mine) ? colorSelect(s.color, false, (c) => (mine && !isHost ? lobby.setMe(null, c) : setSeat(s, { color: c })), lobby.seats.filter((x) => x.seat !== s.seat && x.kind !== 'closed').map((x) => x.color)) : swatch(s.color);
       return h('tr', h('td', s.seat + 1), h('td', s.kind !== 'closed' ? swatch(s.color) : null), h('td', who, s.seat === 0 ? h('span.badge', 'хозяин') : null, mine ? h('span.badge.gold', 'вы') : null), h('td', kindSel, ' ', lvlSel), h('td', col));
     });
@@ -101,7 +123,8 @@ export function renderLobby(root, app, lobby, session) {
 export function renderOffline(root, app) {
   const M = app.E.M;
   const me = { name: getPref('name', '') || 'Игрок', color: 'pink' };
-  const bots = [{ level: 'medium', color: 'cyan' }, { level: 'medium', color: 'lime' }];
+  const mkBot = (i, color) => ({ level: 'medium', color, name: fullName(BOT_PRESETS[i % 5].name), preset: i % 5 });
+  const bots = [mkBot(0, 'cyan'), mkBot(1, 'lime')];
   let cfg = { ...DEFAULT_CFG };
   const box = h('div');
   const render = () => {
@@ -115,12 +138,14 @@ export function renderOffline(root, app) {
           h('h2', 'Игроки'),
           h('table.seats',
             h('tr', h('td', '1'), h('td', swatch(me.color)), h('td', h('input', { value: me.name, maxlength: 20, onchange: (e) => { me.name = e.target.value.trim() || 'Игрок'; } }), h('span.badge.gold', 'вы')), h('td'), h('td', colorSelect(me.color, false, (c) => { const o = bots.find((b) => b.color === c); if (o) o.color = me.color; me.color = c; render(); }))),
-            bots.map((b, i) => h('tr', h('td', i + 2), h('td', swatch(b.color)), h('td', '🤖 Бот'),
-              h('td', h('select', { onchange: (e) => { b.level = e.target.value; } }, Object.entries(BOTS).map(([k, x]) => h('option', { value: k, selected: b.level === k }, x.name)))),
+            bots.map((b, i) => h('tr', h('td', i + 2), h('td', swatch(b.color)),
+              h('td', '🤖 ', botControls(b.name, b.level, (p) => { if (p.name) b.name = p.name; if (p.level) { const was = splitLevel(b.level); b.level = p.level; const now = splitLevel(p.level); if (!SMART.includes(was.level) && SMART.includes(now.level) && !now.style) b.level = joinLevel(now.level, BOT_PRESETS[b.preset].style); render(); } })),
+              h('td'),
               h('td', colorSelect(b.color, false, (c) => { b.color = c; render(); }, [me, ...bots].filter((x) => x !== b).map((x) => x.color)), ' ',
                 h('button.small', { disabled: bots.length <= 1, onclick: () => { bots.splice(i, 1); render(); }, title: 'Убрать бота' }, '×'))))),
-          h('div.row', h('button.small', { disabled: bots.length >= 4, onclick: () => { bots.push({ level: 'medium', color: nextColor() }); render(); } }, '+ бот')),
-          h('p.small.muted', 'Лёгкий — делает ошибки; Средний — строит кратчайшие пути к маршрутам; Магистральщик — собирает магистрали сквозным экспрессом; Сильный — планирует общую сеть, копит нужные карты, гонится за модулями и бонусами; Эксперт — то же, плюс сравнивает несколько планов, подбирает лучшие наборы маршрутов и перекрывает соперникам ключевые перегоны.')),
+          h('div.row', h('button.small', { disabled: bots.length >= 4, onclick: () => { const used = bots.map((b) => b.preset); const k = [0, 1, 2, 3, 4].find((x) => !used.includes(x)) ?? bots.length; bots.push(mkBot(k, nextColor())); render(); } }, '+ бот')),
+          h('p.small.muted', 'Лёгкий — делает ошибки; Средний — строит кратчайшие пути к маршрутам; Магистральщик — собирает магистрали сквозным экспрессом; Сильный — планирует общую сеть, копит нужные карты, гонится за модулями и бонусами; Эксперт — то же, плюс сравнивает несколько планов, подбирает лучшие наборы маршрутов и перекрывает соперникам ключевые перегоны.'),
+          h('p.small.muted', 'Характер (у Сильного и Эксперта): ' + Object.values(STYLES).map((x) => `${x.name} — ${x.desc}`).join('; ') + '. Имя бота можно поменять.')),
         h('div.panel', h('h2', 'Настройки партии'), form,
           h('button.primary', { onclick: () => { if (!form.valid()) return toast('Выберите ровно 3 цели', 'err'); app.startOffline(me, bots, { ...form.getConfig(), love: getPref('love', '0') === '1' }); } }, 'Начать партию')))));
   };

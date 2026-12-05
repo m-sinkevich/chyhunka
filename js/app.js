@@ -86,7 +86,7 @@ const app = {
 
   startOffline(me, bots, cfg) {
     const names = ['Янка', 'Алеся', 'Язэп', 'Паўлінка'];
-    let seats = [{ name: me.name, color: me.color, bot: null }, ...bots.map((b, i) => ({ name: `${names[i]} (бот)`, color: b.color, bot: b.level }))];
+    let seats = [{ name: me.name, color: me.color, bot: null }, ...bots.map((b, i) => ({ name: b.name || `${names[i]} (бот)`, color: b.color, bot: b.level }))];
     if (cfg.randomOrder) for (let i = seats.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [seats[i], seats[j]] = [seats[j], seats[i]]; }
     const st = this.E.init(cfg, seats, newSeed());
     const kinds = seats.map((p) => (p.bot ? { kind: 'bot', level: p.bot } : { kind: 'human' }));
@@ -112,7 +112,7 @@ const app = {
     const c = G.ctrl; const st = c.state;
     if (c.mode === 'local') {
       const me = st.players[c.seat];
-      const bots = st.players.map((p, i) => ({ ...p, i })).filter((p) => p.i !== c.seat).map((p) => ({ level: c.kinds[p.i].level, color: p.color }));
+      const bots = st.players.map((p, i) => ({ ...p, i })).filter((p) => p.i !== c.seat).map((p) => ({ level: c.kinds[p.i].level, color: p.color, name: p.name }));
       G.close();
       this.startOffline({ name: me.name, color: me.color }, bots, st.cfg);
       return;

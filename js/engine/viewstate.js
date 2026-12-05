@@ -26,7 +26,7 @@ export function stateFromView(v) {
     deck: stub(v.deckCount), discard, faceUp: v.faceUp, hands,
     trains: v.trains, stationsLeft: v.stationsLeft, stationsAt: v.stationsAt, score: v.score, claims: v.claims,
     tickets: v.tickets.map((t, i) => t || stub(v.ticketCounts[i])), ticketDeck: stub(v.ticketDeckCount), ticketRow: v.ticketRow,
-    postcards: v.postcards.map((t, i) => t || stub(v.postcardCounts[i])),
+    postcards: v.postcards.map((t, i) => t || stub(v.postcardCounts[i])), pcRow: v.pcRow || undefined, pcWon: v.pcWon || undefined,
     routeCards: v.routeCards.map((t, i) => t || stub(v.routeCardCounts[i])), routeCardDeck: stub(v.routeCardDeckCount),
     flags: v.flags, warehouses: v.warehouseCounts.map(stub), depotsHome: v.depotsHome, depots: v.depots,
     neighbors: v.neighbors, terminus: v.terminus, chain: v.chain, goals: { ids: v.goals.open, open: v.goals.open.length, race: v.goals.race },
