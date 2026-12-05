@@ -93,6 +93,11 @@ select pg_temp.ok((select count(*) from public.game_results) = 1, 'итог па
 select pg_temp.ok((select rows->0->>'name' from public.game_results) = 'B (бот)' and (select (rows->0->>'bot')::boolean from public.game_results), 'места по порядку, бот помечен');
 select set_config('request.jwt.claim.sub', :A, false);
 select pg_temp.ok((select count(*) from public.game_results) = 1, 'итог виден всем');
+do $$ begin perform count(*) from public.game_logs; raise notice 'FAIL архив партий читается игроками'; exception when others then raise notice 'OK   архив партий игрокам не виден'; end $$;
+reset role;
+select pg_temp.ok((select count(*) from public.game_logs) = 1, 'партия попала в архив');
+set role authenticated;
+select set_config('request.jwt.claim.sub', :A, false);
 do $$ begin insert into public.game_results (room_id, n, rows) values (gen_random_uuid(), 1, '[]'); raise notice 'FAIL можно записать итог напрямую'; exception when others then raise notice 'OK   прямую запись итога запрещено'; end $$;
 
 -- удаление комнаты (хозяином теперь стал C — он вернулся на место 0 по коду)
