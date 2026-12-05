@@ -23,7 +23,7 @@ export function legalActions(M, st, seat) {
       out.push({ type: 'tunnelPay', seat, decline: true });
       return out;
     }
-    if (p.kind === 'keepTickets') return [{ type: 'keep', seat, template: true, offer: p.offer, min: p.min, postOffer: p.postOffer }];
+    if (p.kind === 'keepTickets') return [{ type: 'keep', seat, template: true, offer: p.offer, min: p.min, postOffer: p.postOffer, postMax: p.postMax ?? 1 }];
     if (p.kind === 'discard') return [{ type: 'discard', seat, template: true, count: p.count }];
     return [];
   }

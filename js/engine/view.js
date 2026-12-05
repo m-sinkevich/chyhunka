@@ -16,7 +16,7 @@ export function view(M, st, seat) {
     if (p.kind === 'tunnel') Object.assign(pending, { route: p.route, revealed: p.revealed, extra: p.extra, pay: p.pay, use: p.use });
     if (p.kind === 'discard') Object.assign(pending, { count: p.count, reason: p.reason });
     if (p.kind === 'keepTickets') Object.assign(pending, { offerCount: p.offer.length, postCount: p.postOffer.length });
-    if (p.kind === 'keepTickets' && p.seat === seat) Object.assign(pending, { offer: p.offer, min: p.min, postOffer: p.postOffer });
+    if (p.kind === 'keepTickets' && p.seat === seat) Object.assign(pending, { offer: p.offer, min: p.min, postOffer: p.postOffer, postMax: p.postMax ?? 1 });
   }
   const setup = {
     waiting: [...new Set([...Object.keys(st.setup.tickets), ...Object.keys(st.setup.postcards)].map(Number))],

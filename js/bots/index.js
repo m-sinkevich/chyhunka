@@ -5,6 +5,15 @@ import { mainlineMove } from './mainline.js';
 import { smartMove, STYLES } from './smart.js';
 export { STYLES };
 
+/** Характер «random» превращается в настоящий по seed партии и месту: один и тот же на всю партию,
+ *  у хозяина и после перезагрузки. Игрокам он не показывается до конца партии. */
+export function resolveStyle(style, seed, seat) {
+  if (style !== 'random') return style || '';
+  const keys = Object.keys(STYLES);
+  const h = Math.imul((seed >>> 0) ^ 0x9e3779b9, 2654435761) ^ Math.imul(seat + 1, 40503);
+  return keys[(h >>> 0) % keys.length];
+}
+
 export const BOTS = {
   easy: { name: 'Лёгкий', rank: 1, desc: 'делает ошибки', move: easyMove },
   medium: { name: 'Средний', rank: 2, desc: 'строит кратчайшие пути к маршрутам', move: mediumMove },
@@ -20,7 +29,8 @@ export function botAction(E, st, seat, level, rng) {
   const v = E.view(st, seat);
   const t0 = Date.now();
   let a = null;
-  const [lv, style = ''] = String(level || '').split('.');   // «expert.tourist» — уровень и характер
+  const [lv, style0 = ''] = String(level || '').split('.');   // «expert.tourist» — уровень и характер
+  const style = resolveStyle(style0, st.seed, seat);
   try { a = (BOTS[lv] || BOTS.medium).move(E, v, legal, rng, style); } catch (e) { console.warn('бот ошибся', e); }
   const ms = Date.now() - t0;
   if (ms > 300) console.warn(`бот думал ${ms} мс`);

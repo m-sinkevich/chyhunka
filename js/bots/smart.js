@@ -517,7 +517,7 @@ class Smart extends BotContext {
     if (best && bv >= threshold) return this.withRaid(best);
     // 3) все маршруты выполнены — добрать новые, пока есть вагоны и время
     const slack = this.myTrains - plan.cost;
-    const wantMore = !this.endSoon && this.minOpp >= 13 && slack >= (this.P.slackNeed ?? (this.level === 'expert' ? 13 : 15)) && (plan.cost <= 6 || !openGoals);
+    const wantMore = !this.endSoon && this.minOpp >= 13 && slack >= (this.P.slackNeed ?? (this.level === 'expert' ? 13 : 15)) && (plan.cost <= (this.P.planCostMax ?? (v.n <= 2 ? 10 : 6)) || !openGoals);   // в дуэли добирать раньше (турниры: +3% побед), втроём и больше — нет
     if (wantMore) {
       const row = this.legal.find((a) => a.type === 'ticketRow');
       if (row) { const pick = this.pickTickets(row.row, 1, 9).slice(0, 2).map((id) => row.row.indexOf(id)).filter((i) => i >= 0); if (pick.length) return { type: 'ticketRow', seat: me, picks: pick }; }
@@ -548,7 +548,7 @@ class Smart extends BotContext {
         if (pays.length && (inPlan || this.endSoon || pays[0].pay.loco <= (this.P.payLoco ?? 1))) return pays[0];
         return this.legal.find((x) => x.decline) || pays[0];
       }
-      case 'keep': return { type: 'keep', seat: this.me, tickets: this.pickTickets(a.offer, a.min), postcards: this.pickPostcards(a.postOffer || [], 0) };
+      case 'keep': return { type: 'keep', seat: this.me, tickets: this.pickTickets(a.offer, a.min), postcards: this.pickPostcards(a.postOffer || [], 0).slice(0, a.postMax ?? 1) };
       case 'discard': return { type: 'discard', seat: this.me, cards: this.discardCards(a.count, this.need(this.netPlan())) };
       default: break;
     }

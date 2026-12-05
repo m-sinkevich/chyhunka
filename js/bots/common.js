@@ -165,7 +165,7 @@ export class BotContext {
         const pays = this.legal.filter((x) => x.pay).sort((x, y) => x.pay.loco - y.pay.loco);
         return pays[0] || this.legal.find((x) => x.diplomat) || this.legal.find((x) => x.decline);
       }
-      case 'keep': return { type: 'keep', seat: this.me, tickets: this.chooseTickets(a.offer, a.min), postcards: this.choosePostcards(a.postOffer, 0) };
+      case 'keep': return { type: 'keep', seat: this.me, tickets: this.chooseTickets(a.offer, a.min), postcards: this.choosePostcards(a.postOffer, 0).slice(0, a.postMax ?? 1) };
       case 'discard': return { type: 'discard', seat: this.me, cards: this.discardCards(a.count, need) };
     }
     const setup = this.legal.filter((x) => x.type.startsWith('setup'));

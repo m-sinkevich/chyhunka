@@ -363,11 +363,15 @@ begin
   end loop;
 end $$;
 
--- ---------- уборка: комнаты без активности 30 дней ----------
+-- ---------- уборка: брошенные комнаты (лобби и незаконченные партии) без активности 30 дней ----------
+-- Законченные партии не удаляются никогда; итоги для рейтинга и архив хранятся отдельно (game_results, game_logs).
 do $$
 begin
   create extension if not exists pg_cron;
-  perform cron.schedule('bnr-cleanup', '17 3 * * *', $c$delete from public.rooms where updated_at < now() - interval '30 days'$c$);
+  perform cron.schedule('bnr-cleanup', '17 3 * * *',
+    $c$delete from public.rooms r where r.updated_at < now() - interval '30 days'
+         and r.status <> 'finished'
+         and not exists (select 1 from public.public_state ps where ps.room_id = r.id and ps.state->>'phase' = 'over')$c$);
 exception when others then
   raise notice 'pg_cron недоступен — включите его в Database → Extensions или удаляйте старые комнаты вручную: %', sqlerrm;
 end $$;

@@ -344,3 +344,14 @@ test('гонка за открытками: открытку забирает п
   const fs = E.finalScore(st);
   assert.equal(fs.rows[1].parts.postcards, E.M.postcards[id].points);
 });
+
+test('открытки к маршрутам: можно оставить только одну из двух; «Мастер маршрутов» и «Турист» не вместе', () => {
+  let st = E.init({ modules: { tourism: true } }, [{ name: 'A', color: 'red' }, { name: 'B', color: 'blue' }], 99);
+  st.pend.push({ seat: 0, kind: 'keepTickets', offer: [], min: 0, postOffer: st.postcardDeck.splice(-2), postMax: 1 });
+  const two = st.pend[0].postOffer;
+  assert.throws(() => E.apply(st, { type: 'keep', seat: 0, tickets: [], postcards: two }), RuleError);
+  for (let i = 0; i < 300; i++) {
+    const s2 = E.init({ modules: { tourism: true } }, [{ name: 'A', color: 'red' }, { name: 'B', color: 'blue' }, { name: 'C', color: 'green' }], i);
+    assert.ok(!(s2.goals.ids.includes('g_globe') && s2.goals.ids.includes('g_tourist')));
+  }
+});

@@ -10,11 +10,11 @@ import { tr } from '../i18n.js';
 import { cityDialog } from './cityinfo.js';
 import { legalFromView, stateFromView } from '../engine/viewstate.js';
 import { bestStationUse } from '../engine/scoring.js';
-import { components, routeBlock, goalMetric, goalTrail, ownRoutes, neighborCountries, neighborPoints } from '../engine/rules.js';
+import { components, routeBlock, goalMetric, goalTrail, ownRoutes, neighborCountries, neighborPoints, isSoleLeader } from '../engine/rules.js';
 import { smartMove } from '../bots/smart.js';
 import { makeRng } from '../engine/rng.js';
 import { CARD_TYPES, COLOR_NAMES, RACE_THRESHOLDS } from '../engine/data.js';
-import { BOTS, STYLES } from '../bots/index.js';
+import { BOTS, STYLES, resolveStyle } from '../bots/index.js';
 import { getPref, setPref, dropSession, clearOffline, patchSession } from '../net/sessions.js';
 import { icon } from './icons.js';
 import { prefs, settingsDialog } from './prefs.js';
@@ -72,7 +72,7 @@ export class GameScreen {
         const b = (this.stationRoutes || []).find((x) => x.route === rid);
         const r = this.M.routes[rid];
         const city = b ? [r.from, r.to].find((c) => (this.view.stationsAt[c] || []).includes(b.seat)) : null;
-        return routeTipHtml(this.M, this.view, rid) + (b ? `<br><b>Используется станцией</b> ${this.view.players[b.seat].name}${city ? ' в городе ' + this.M.cities[city].name : ''} (пунктир)` : '') + this.goalDeltaHtml(rid);
+        return routeTipHtml(this.M, this.view, rid) + (b ? `<br><b>Используется станцией</b> ${this.view.players[b.seat].name}${city ? ' в городе ' + this.M.cities[city].name : ''} (пунктир)` : '') + this.goalDeltaHtml(rid) + this.tunnelHintHtml(rid);
       },
       cityTip: (cid) => (this.view ? cityTipHtml(this.M, this.view, cid) : null),
     });
@@ -197,11 +197,14 @@ export class GameScreen {
     const stat = (ic, val, title) => h('span.st', { title }, icon(ic, title, 14), ' ', val);
     const top = Math.max(...v.score);
     const lead = v.phase === 'over' && v.result ? [v.result.order[0]] : top > 0 ? v.score.map((x, i) => (x === top ? i : -1)).filter((i) => i >= 0) : [];
-    const botBadge = (lvStyle) => {
-      const [level, style = ''] = String(lvStyle || '').split('.');
+    const botBadge = (lvStyle, s) => {
+      const [level, style0 = ''] = String(lvStyle || '').split('.');
       const B = BOTS[level] || { name: 'бот', rank: 0, desc: '' };
+      // случайный характер скрыт до конца партии, потом раскрывается
+      const hidden = style0 === 'random' && v.phase !== 'over';
+      const style = hidden ? '' : style0 === 'random' ? resolveStyle('random', v.seed, s) : style0;
       const S = style && STYLES[style];
-      const tip = `Бот «${B.name}»` + (B.rank ? ` — уровень ${B.rank} из 4` : '') + (B.desc ? `: ${B.desc}` : '') + (S ? `. Характер «${S.name}»: ${S.desc}` : '');
+      const tip = `Бот «${B.name}»` + (B.rank ? ` — уровень ${B.rank} из 4` : '') + (B.desc ? `: ${B.desc}` : '') + (hidden ? tr('. Характер случайный — откроется в конце партии') : S ? `. Характер «${S.name}»: ${S.desc}` : '');
       return h('span.botlv', { title: tip, 'aria-label': tip }, icon(BOTS[level] ? 'bot_' + level : 'bot', null, 20));
     };
     const wonGoals = (s) => (v.phase === 'over' && v.result ? v.result.rows[s].goals.map((g) => ({ G: M.goals[g.id], pts: g.points, shared: g.shared || 1 })) : v.goals.open.filter((g) => v.goals.race[g] === s).map((g) => ({ G: M.goals[g], pts: M.goals[g].points, shared: 1 })));
@@ -229,7 +232,7 @@ export class GameScreen {
         : !online ? h('button.link.small', { onclick: () => this.replaceDialog(s) }, 'заменить ботом') : null) : null;
       return h('div.pl' + (waiting.has(s) && v.phase !== 'over' ? '.turn' : ''), { 'data-seat': s, style: { '--pc': playerColor(p.color) } },
         h('div.nm', h('span.on' + (online ? '.yes' : ''), { title: online ? 'в сети' : 'не в сети' }), pdot(p.color), si.name || p.name,
-          bot ? botBadge(si.level) : null,
+          bot ? botBadge(si.level, s) : null,
           lead.includes(s) ? h('span.crown', { title: v.phase === 'over' ? 'Победитель' : (lead.length > 1 ? 'Делит лидерство по очкам на треке' : 'Лидер по очкам на треке') + ' (маршруты, цели и бонусы считаются в конце)' }, '♛') : null,
           s === v.me ? h('span.badge.gold', 'вы') : null,
           s === v.me && v.phase !== 'over' ? myScore(v.score[s]) : h('span.score', { title: 'Очки на треке: перегоны, сквозной экспресс, электрификация. Маршруты, цели и бонусы добавятся в конце партии' }, v.score[s])),
@@ -625,6 +628,27 @@ export class GameScreen {
       x.k < 2 && x.touched.size >= 2 && x.have.size === 0 ? h('div.small.muted', 'Сеть касается двух стран, но они ещё не соединены путём через Беларусь (нужно ≥ 2 внутренних перегона подряд).') : null,
       opp ? h('div.small.muted', `Соперники: ${opp}`) : null);
   }
+  /** Погранпереход: какой у вас запас на доплату и как часто она бывает. */
+  tunnelHintHtml(rid) {
+    const v = this.view; const M = this.M; const r = M.routes[rid];
+    if (!r?.tunnel || r.ghost || !v.players[v.me] || v.claims[rid] != null || v.phase !== 'play') return '';
+    const hand = v.hand || {};
+    const colors = Object.keys(hand).filter((c) => c !== 'loco');
+    // цвет оплаты: цвет перегона или (для серого) цвет, которого больше всего
+    const c = r.color !== 'grey' ? r.color : colors.sort((a, b) => (hand[b] || 0) - (hand[a] || 0))[0];
+    const have = (hand[c] || 0) + (hand.loco || 0);
+    if (have < r.length) return `<br>🛂 ${tr('Погранпереход: сначала нужно собрать')} ${r.length} ${tr('карт(ы) для оплаты.')}`;
+    const spare = have - r.length;
+    const k = v.cfg.leader4 && isSoleLeader(v, v.me) ? 4 : 3;
+    // вероятность, что открытая карта совпадёт: своего цвета 12 и Локомотивов 14 на 110 карт колоды
+    const p = 26 / 110;
+    const binom = (n, x) => { let r2 = 1; for (let i = 1; i <= x; i++) r2 = (r2 * (n - i + 1)) / i; return r2; };
+    const atLeast = (m) => { let s = 0; for (let x = m; x <= k; x++) s += binom(k, x) * p ** x * (1 - p) ** (k - x); return s; };
+    const pct = (x) => `${Math.round(x * 100)}%`;
+    const dip = (v.routeCards?.[v.me] || []).includes('e5');
+    const risk = dip ? tr('у вас есть «Дипломатический коридор» — доплаты не будет') : spare >= 2 ? tr('запаса хватит почти всегда') : spare === 1 ? tr(`запаса хватит в ${pct(1 - atLeast(2))} случаев`) : tr(`доплатить нечем: в ${pct(atLeast(1))} случаев ход пропадёт`);
+    return `<br>🛂 ${tr(`Погранконтроль: откроют ${k} карт(ы); доплата нужна в ${pct(atLeast(1))} случаев, 2 и больше — в ${pct(atLeast(2))}.`)} ${tr(`Ваш запас после оплаты: ${spare}`)} — <b>${risk}</b>`;
+  }
   /** Как изменятся цели, если занять перегон rid: строки для подсказки на поле. */
   goalDeltaHtml(rid) {
     const v = this.view; const M = this.M;
@@ -763,7 +787,7 @@ export class GameScreen {
       this.setMode('setupDepot');
     } else if (a.type === 'keep' && this.dlgKey !== key('k')) {
       this.dlgKey = key('k');
-      this.autoDlg = { kind: a.type }; this.autoDlg.dlg = ticketsDialog(this, { title: a.offer.length ? 'Новые маршруты' : 'Туристические открытки', offer: a.offer, min: a.min, postOffer: a.postOffer, onDone: (t, p) => this.act({ type: 'keep', tickets: t, postcards: p }) });
+      this.autoDlg = { kind: a.type }; this.autoDlg.dlg = ticketsDialog(this, { title: a.offer.length ? 'Новые маршруты' : 'Туристические открытки', offer: a.offer, min: a.min, postOffer: a.postOffer, postMax: a.postMax ?? 1, onDone: (t, p) => this.act({ type: 'keep', tickets: t, postcards: p }) });
     } else if (a.type === 'tunnelPay' && this.dlgKey !== key('t')) {
       this.dlgKey = key('t'); this.autoDlg = { kind: a.type, dlg: tunnelDialog(this) };
     } else if (a.type === 'discard' && this.dlgKey !== key('d')) {

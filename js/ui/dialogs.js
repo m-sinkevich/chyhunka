@@ -8,7 +8,7 @@ import { claimOptionsFromView } from '../engine/viewstate.js';
 import { ruleLink } from './rules.js';
 
 /** Выбор маршрутов (старт и действие «Взять маршруты») и открыток. */
-export function ticketsDialog(G, { title, offer, min, maxLong = 9, postOffer = [], postMin = 0, onDone, closable = false }) {
+export function ticketsDialog(G, { title, offer, min, maxLong = 9, postOffer = [], postMin = 0, postMax = 99, onDone, closable = false }) {
   const { M } = G;
   const keep = new Set(offer.filter((id) => !['long', 'transit'].includes(M.tickets[id].set)).slice(0, Math.max(min, 0)));
   const keepP = new Set(postMin ? postOffer.slice(0, postMin) : []);
@@ -23,7 +23,8 @@ export function ticketsDialog(G, { title, offer, min, maxLong = 9, postOffer = [
       return h('label.row', cb, ticketEl(M, id, { onenter: () => G.highlight([t.from, t.to], true), onleave: () => G.highlight([]) }));
     }));
     plist.replaceChildren(...postOffer.map((id) => {
-      const cb = h('input', { type: 'checkbox', checked: keepP.has(id), onchange: (e) => { e.target.checked ? keepP.add(id) : keepP.delete(id); render(); } });
+      // не больше postMax: отмеченная новая открытка заменяет прежнюю
+      const cb = h('input', { type: 'checkbox', checked: keepP.has(id), onchange: (e) => { if (e.target.checked) { if (keepP.size >= postMax) keepP.clear(); keepP.add(id); } else keepP.delete(id); render(); } });
       return h('label.row', cb, postcardEl(M, id, { onenter: () => G.highlight([M.postcards[id].city], true), onleave: () => G.highlight([]) }));
     }));
     const longs = [...keep].filter((id) => ['long', 'transit'].includes(M.tickets[id].set)).length;
@@ -37,7 +38,7 @@ export function ticketsDialog(G, { title, offer, min, maxLong = 9, postOffer = [
   render();
   dlg = modal({ dock: true,
     title, closable, wide: false,
-    body: [info, list, postOffer.length ? h('h4', 'Туристические открытки', postMin ? ` (оставьте хотя бы ${postMin})` : ' (можно не брать)') : null, postOffer.length ? h('div.small.muted', 'В конце: +цена, если ваша сеть касается города, иначе −цена.') : null, plist],
+    body: [info, list, postOffer.length ? h('h4', 'Туристические открытки', postMin ? ` (оставьте хотя бы ${postMin})` : postMax === 1 ? ' (можно взять одну или ни одной)' : ' (можно не брать)') : null, postOffer.length ? h('div.small.muted', 'В конце: +цена, если ваша сеть касается города, иначе −цена.') : null, plist],
     buttons: [{ text: 'Оставить выбранные', primary: true, onClick: (close) => { close(); G.highlight([]); onDone([...keep], [...keepP]); } }],
   });
   render();

@@ -64,6 +64,9 @@ export function newDeck(st) {
  * Начальное состояние. players: [{name, color, bot?}] в порядке хода.
  * Всё состояние — простой JSON: его можно сохранить в host_state и восстановить.
  */
+// Цели, которые не выпадают вместе: обе награждают одно и то же (много выполненных маршрутов и открыток)
+export const EXCLUSIVE_GOALS = [['g_globe', 'g_tourist']];
+
 export function initState(M, cfgIn, players, seed) {
   const n = players.length;
   const cfg = normalizeConfig(cfgIn, n);
@@ -172,7 +175,8 @@ export function initState(M, cfgIn, players, seed) {
   // цели: 3 случайные (или выбранные хозяином), 2 открыты сразу
   if (cfg.goals !== 'off') {
     const pool = M.map.goals.filter((g) => (!g.requires || cfg.modules[g.requires]) && !(cfg.duelOn && g.id === 'g_ring')).map((g) => g.id);
-    st.goals.ids = Array.isArray(cfg.goals) ? [...cfg.goals].map((g) => (cfg.duelOn && g === 'g_ring' ? pool.find((x) => !cfg.goals.includes(x)) : g)) : shuffle(st, pool).slice(0, 3);
+    const pick = (list) => { const out = []; for (const g of list) { if (out.length >= 3) break; if (EXCLUSIVE_GOALS.some(([a, b]) => (g === a && out.includes(b)) || (g === b && out.includes(a)))) continue; out.push(g); } return out; };
+    st.goals.ids = Array.isArray(cfg.goals) ? [...cfg.goals].map((g) => (cfg.duelOn && g === 'g_ring' ? pool.find((x) => !cfg.goals.includes(x)) : g)) : pick(shuffle(st, pool));
     st.goals.open = 2;
   }
   if (cfg.modules.routeCards) st.routeCardDeck = shuffle(st, M.map.events.map((e) => e.id));

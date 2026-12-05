@@ -162,7 +162,7 @@ const TURN = {
     const offer = st.ticketDeck.splice(-Math.min(3, st.ticketDeck.length)).reverse();
     const postOffer = st.cfg.modules.tourism && !st.cfg.postcardRace ? st.postcardDeck.splice(-Math.min(2, st.postcardDeck.length)).reverse() : [];
     st.stats[seat].ticketsDrawn++;
-    st.pend.push({ seat, kind: 'keepTickets', offer, min: 1, postOffer });
+    st.pend.push({ seat, kind: 'keepTickets', offer, min: 1, postOffer, postMax: 1 });
     ctx.log(`${ctx.name(seat)} берёт маршруты`, 'all', { kind: 'tickets', count: offer.length });
   },
 
@@ -178,7 +178,7 @@ const TURN = {
     st.stats[seat].ticketsDrawn++;
     // «Туризм»: вместе с маршрутами из ряда — 2 открытки на выбор, как при наборе из колоды
     const postOffer = st.cfg.modules.tourism && !st.cfg.postcardRace ? st.postcardDeck.splice(-Math.min(2, st.postcardDeck.length)).reverse() : [];
-    if (postOffer.length) { st.pend.push({ seat, kind: 'keepTickets', offer: [], min: 0, postOffer }); return; }
+    if (postOffer.length) { st.pend.push({ seat, kind: 'keepTickets', offer: [], min: 0, postOffer, postMax: 1 }); return; }
     finishAction(ctx);
   },
 
@@ -295,6 +295,7 @@ const PENDING = {
     if (!keep.every((t) => p.offer.includes(t))) fail('Можно оставить только предложенные маршруты');
     if (keep.length < p.min) fail(`Оставьте хотя бы ${p.min} маршрут`);
     const keepP = uniq(a.postcards || []).filter((x) => p.postOffer.includes(x));
+    if (keepP.length > (p.postMax ?? 1)) fail('Из открыток, пришедших с маршрутами, можно оставить только одну');
     st.pend.shift();
     st.tickets[p.seat].push(...keep);
     for (const t of p.offer) if (!keep.includes(t)) st.ticketDeck.unshift(t);

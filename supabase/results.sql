@@ -1,7 +1,7 @@
 -- «Чыгунка» — обновление базы до 1.17 (повторный запуск безопасен). Входит и в schema.sql.
 -- 1.16: общий рейтинг — итоги законченных партий хранятся на сервере.
 -- 1.17: характер бота в уровне («expert.tourist»); архив полных партий game_logs для разбора стратегий
---       (комнаты через 30 дней без активности удаляет ночная уборка, а архив остаётся).
+--       Ночная уборка больше не трогает законченные партии — удаляет только брошенные лобби и незаконченные партии.
 
 alter table public.seats drop constraint if exists seats_bot_level_check;
 alter table public.seats add constraint seats_bot_level_check check (bot_level ~ '^(easy|medium|mainline|strong|expert)(\.[a-z]+)?$');
@@ -88,3 +88,16 @@ select r.id, r.code, r.created_at, r.updated_at, hs.state,
 from public.rooms r join public.host_state hs on hs.room_id = r.id
 where hs.state->>'phase' = 'over'
 on conflict (room_id) do nothing;
+
+-- ---------- уборка: брошенные комнаты (лобби и незаконченные партии) без активности 30 дней ----------
+-- Законченные партии не удаляются никогда; итоги для рейтинга и архив хранятся отдельно (game_results, game_logs).
+do $$
+begin
+  create extension if not exists pg_cron;
+  perform cron.schedule('bnr-cleanup', '17 3 * * *',
+    $c$delete from public.rooms r where r.updated_at < now() - interval '30 days'
+         and r.status <> 'finished'
+         and not exists (select 1 from public.public_state ps where ps.room_id = r.id and ps.state->>'phase' = 'over')$c$);
+exception when others then
+  raise notice 'pg_cron недоступен — включите его в Database → Extensions или удаляйте старые комнаты вручную: %', sqlerrm;
+end $$;
