@@ -221,8 +221,13 @@ begin
   if r.status <> 'lobby' then raise exception 'Партия уже идёт. Чтобы вернуться на своё место, введите код возврата'; end if;
   select seat into v_seat from public.seats where room_id = r.id and kind = 'human' and uid is null order by seat limit 1 for update;
   if not found then raise exception 'Свободных мест нет'; end if;
-  update public.seats set uid = v_uid, name = trim(p_name),
-    color = coalesce(color, (array['pink','cyan','lime','pumpkin','violet'])[v_seat + 1]) where room_id = r.id and seat = v_seat;
+  -- Цвет: свой прежний, если он свободен, иначе первый свободный (не совпадающий с другими занятыми местами).
+  update public.seats st set uid = v_uid, name = trim(p_name),
+    color = (select c from unnest(array[st.color, 'pink','cyan','lime','pumpkin','violet']) with ordinality u(c, i)
+              where c is not null and not exists (select 1 from public.seats o where o.room_id = r.id and o.seat <> v_seat
+                                                     and o.kind <> 'closed' and o.color = u.c)
+              order by i limit 1)
+   where st.room_id = r.id and st.seat = v_seat;
   v_ret := public.gen_code(8, 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789');
   insert into public.seat_secrets values (r.id, v_seat, public.hash_code(v_ret))
     on conflict (room_id, seat) do update set return_hash = excluded.return_hash;

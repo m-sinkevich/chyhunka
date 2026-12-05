@@ -427,7 +427,7 @@ body.home .homefoot { position: fixed; left: 50%; bottom: 10px; transform: trans
 @keyframes lfloat { 0% { transform: translateY(0) rotate(-10deg) scale(.7); opacity: 0; } 12% { opacity: .95; } 80% { opacity: .8; } 100% { transform: translateY(-112vh) rotate(14deg) scale(1.15); opacity: 0; } }
 @keyframes lovein { from { opacity: 0; } to { opacity: 1; } }
 /* нижняя панель: руку не сжимать в одну колонку */
-.bottom .handbox { flex: 0 1 360px; min-width: 200px; }
+.bottom .handbox { flex: 0 1 380px; min-width: 322px; }   /* 5 карт в ряд: 9 цветов — максимум 2 ряда */
 .bottom .handbox .hand { flex-wrap: wrap; }
 .bottom > div { flex-shrink: 0; }
 .bottom > .handbox { flex-shrink: 1; }
@@ -464,3 +464,12 @@ body.home .homefoot { position: fixed; left: 50%; bottom: 10px; transform: trans
 .nb.ok { background: #2e7d32; border-color: #2e7d32; color: #fff; font-weight: 700; }
 .nb.half { background: #fff3c4; border-color: #d6a72a; color: #6b4e00; }
 label.opt.sub { display: flex; gap: 8px; align-items: flex-start; padding: 2px 0 6px 22px; } label.opt.sub small { display: block; color: var(--muted); font-size: 12px; }
+/* «Гонка за открытками»: кто какие открытки уже взял */
+.pcwon-list { margin: 4px 0 10px; line-height: 1.45; }
+.pcwon-list .pcw { margin-top: 3px; }
+.pcwon-list .dot { display: inline-block; width: 10px; height: 10px; vertical-align: middle; }
+.pcwon-list .pcw-it { cursor: default; }
+.pcwon-list .pcw-it:hover { text-decoration: underline; }
+/* предупреждения путевых карт под рукой */
+.bottom .handwarn { margin: 6px 0 0; padding: 4px 8px; font-size: 12px; max-width: 380px; }
+@media (max-width: 1100px) { .bottom .handbox { min-width: 270px; } }

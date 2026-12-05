@@ -82,7 +82,7 @@ export function openDemo({ storage = null, session = globalThis.sessionStorage, 
       if (r.status !== 'lobby') fail('Партия уже идёт. Чтобы вернуться на своё место, введите код возврата');
       const s = db.seats.filter((x) => x.room_id === r.id && x.kind === 'human' && !x.uid).sort((a, b) => a.seat - b.seat)[0];
       if (!s) fail('Свободных мест нет');
-      Object.assign(s, { uid: myUid, name: p_name.trim(), color: s.color || ['pink', 'cyan', 'lime', 'pumpkin', 'violet'][s.seat] });
+      Object.assign(s, { uid: myUid, name: p_name.trim(), color: [s.color, 'pink', 'cyan', 'lime', 'pumpkin', 'violet'].find((c) => c && !db.seats.some((o) => o.room_id === s.room_id && o.seat !== s.seat && o.kind !== 'closed' && o.color === c)) });
       const ret = code(8);
       db.secrets = db.secrets.filter((x) => !(x.room_id === r.id && x.seat === s.seat));
       db.secrets.push({ room_id: r.id, seat: s.seat, h: hash(ret) });

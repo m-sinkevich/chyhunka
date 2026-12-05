@@ -31,7 +31,9 @@ export class GameScreen {
     this.mode = null; this.selRoute = null; this.hl = []; this.hlPinned = false; this.dlgKey = null;
     this.whTarget = null; this.duelPicks = new Set(); this.sound = getPref('sound', '1') === '1';
     this.waitSince = Date.now(); this.lastWaitKey = ''; this.bubbles = {};
-    this.seenEv = ctrl.events.length;
+    // показанные события помечаем самим объектом: у гостя опоздавшее событие встаёт в середину журнала,
+    // и счёт по позиции показал бы одну карту дважды, а другую — ни разу
+    this.seenEv = new WeakSet(ctrl.events);
     this.pend = { seat: {}, hand: {} };
     initRules(this.M);
     this.build();
@@ -187,6 +189,7 @@ export class GameScreen {
   }
 
   renderLeft() {
+    queueMicrotask(() => this.hoverCheck());
     const myDone = this.view.me >= 0 && this.view.tickets ? [...this.doneTickets()] : [];
     const myPts = myDone.reduce((a, id) => a + this.M.tickets[id].points, 0);
     const myScore = (track) => h('span.score', { title: `Очки на треке: ${track}. Выполненные маршруты: +${myPts} (${myDone.length} шт.) — видите только вы, начислятся в конце партии. Невыполненные маршруты, цели и бонусы тоже считаются в конце.` },
@@ -244,9 +247,9 @@ export class GameScreen {
       const G = M.goals[g]; const won = v.goals.race[g];
       let fx = [];
       const trail = v.players[v.me] ? (() => { try { return goalTrail(M, v, v.me, g); } catch { return null; } })() : null;
-      const enter = () => { fx.forEach((f) => f?.stop()); fx = (trail?.routes || []).map((rid) => this.board.flashRoute(rid, playerColor(v.players[v.me].color), null, Infinity, 'pulse')); };
       const leave = () => { fx.forEach((f) => f?.stop()); fx = []; };
-      return h('div.goal' + (won != null ? '.won' : ''), { title: this.goalProgress(g), onmouseenter: enter, onmouseleave: leave }, icon('goal', null, 14), ' ', h('b', G.name), ` · ${G.points} очк. `, ruleLink('goals', 'Цели в правилах'),
+      const enter = () => { this.hoverMark(leave); fx = (trail?.routes || []).map((rid) => this.board.flashRoute(rid, playerColor(v.players[v.me].color), null, Infinity, 'pulse')); };
+      return h('div.goal' + (won != null ? '.won' : ''), { title: this.goalProgress(g), onmouseenter: enter, onmouseleave: () => this.hoverEnd() }, icon('goal', null, 14), ' ', h('b', G.name), ` · ${G.points} очк. `, ruleLink('goals', 'Цели в правилах'),
         h('div.small', (v.cfg.duelOn || v.cfg.goalRace) ? `Гонка: ${G.race}` : G.rule), won != null ? h('div.small', '✓ ', v.players[won].name) : this.goalMine(g));
     });
     const hidden = v.goals.total - v.goals.open.length;
@@ -282,9 +285,10 @@ export class GameScreen {
       let fx = null;
       line.addEventListener('mouseenter', () => {
         const col = pc || '#FFB300';
+        this.hoverMark(() => { fx?.stop(); fx = null; });
         fx = e.route ? this.board.flashRoute(e.route, col, null, Infinity, 'pulse') : this.board.flashCity(e.city, col, null, Infinity, 'pulse');
       });
-      line.addEventListener('mouseleave', () => { fx?.stop(); fx = null; });
+      line.addEventListener('mouseleave', () => this.hoverEnd());
       line.addEventListener('click', () => {
         const r = e.route ? M.routes[e.route] : null;
         this.board.focus(r ? [r.from, r.to] : [e.city]);
@@ -294,8 +298,8 @@ export class GameScreen {
       const cities = [...new Set(e.tickets.filter((t) => M.tickets[t]).flatMap((t) => [M.tickets[t].from, M.tickets[t].to]))];
       if (cities.length) {
         line.classList.add('hov');
-        line.addEventListener('mouseenter', () => this.highlight(cities, true));
-        line.addEventListener('mouseleave', () => this.highlight([]));
+        line.addEventListener('mouseenter', () => this.hoverHl(cities));
+        line.addEventListener('mouseleave', () => this.hoverEnd());
         line.addEventListener('click', () => this.board.focus(cities));
       }
     }
@@ -305,9 +309,8 @@ export class GameScreen {
   /** Новые события: анимации карт и подсветка ходов соперников на поле. */
   playEvents() {
     const evs = this.ctrl.events;
-    if (this.seenEv > evs.length) this.seenEv = evs.length;
-    const fresh = evs.slice(this.seenEv);
-    this.seenEv = evs.length;
+    const fresh = evs.filter((e) => e && typeof e === 'object' && !this.seenEv.has(e));
+    for (const e of fresh) this.seenEv.add(e);
     if (!fresh.length || fresh.length > 14) return; // при загрузке истории не анимируем
     const v = this.view; const me = v.me; const M = this.M;
     const name = (s) => this.ctrl.seatsInfo()[s]?.name || v.players[s]?.name || '';
@@ -378,6 +381,8 @@ export class GameScreen {
           const rel = hold(s, null);
           fly(backEl(''), deckEl(), panel(s), { delay: slotDelay(ms * 0.7) }).then(() => { rel(); bump(panel(s)); });
         }
+      } else if (e.kind === 'postcard' && e.won && e.city && s != null) {
+        this.board.flashCity(e.city, col(s), `${name(s)}: открытка +${e.points}`, sec || 4, mode === 'pulse' ? 'label' : mode || 'label');
       } else if (e.kind === 'claim' && e.route) {
         const to = this.board.screenPoint('route', e.route);
         const from = mine ? handZone() : panel(s);
@@ -409,6 +414,7 @@ export class GameScreen {
   }
 
   renderRight() {
+    queueMicrotask(() => this.hoverCheck());
     const v = this.view; const M = this.M; const me = v.me;
     const draws = this.legal.filter((a) => a.type === 'draw');
     const canUp = (i) => draws.some((a) => a.source === 'up' && a.index === i);
@@ -416,8 +422,20 @@ export class GameScreen {
     const R = clear(this.right);
     if (v.pcRow) {   // «Гонка за открытками»: открытый ряд — забирает первый, кто коснётся города
       R.append(h('h4', 'Гонка за открытками ', h('span.small.muted', `· в колоде ${v.postcardDeckCount ?? ''}`)),
-        h('div.pcards.pcrow', v.pcRow.map((id) => { const el = postcardEl(M, id, { onenter: () => this.highlight([M.postcards[id].city], true), onleave: () => this.highlight([]) }); el.title = tr(`Первый, чья сеть или станция коснётся города ${M.cities[M.postcards[id].city].name}, получит ${M.postcards[id].points} очк.`); el.addEventListener('dblclick', () => cityDialog(this, M.postcards[id].city)); return el; })),
-        !v.pcRow.length ? h('div.small.muted', 'Открытки закончились') : '');
+        h('div.pcards.pcrow', v.pcRow.map((id) => { const el = postcardEl(M, id, { onenter: () => this.hoverHl([M.postcards[id].city]), onleave: () => this.hoverEnd() }); el.title = tr(`Первый, чья сеть или станция коснётся города ${M.cities[M.postcards[id].city].name}, получит ${M.postcards[id].points} очк.`); el.addEventListener('dblclick', () => cityDialog(this, M.postcards[id].city)); return el; })),
+        !v.pcRow.length ? h('div.small.muted', 'Открытки закончились') : '',
+        (() => {   // кто что уже взял: видно, куда ушли открытки и сколько очков они дали
+          const won = (v.pcWon || []).map((ids, s) => ({ s, ids })).filter((x) => x.ids.length);
+          const taken = won.reduce((a, x) => a + x.ids.length, 0);
+          const total = v.cfg.pcRaceDeck || 2 * v.n + 2;
+          const gone = Math.max(0, total - taken - v.pcRow.length - (v.postcardDeckCount || 0));
+          return h('div.pcwon-list.small',
+            h('div.muted', `Всего в партии: ${total} (2 × игроков + 2). Открыто: ${v.pcRow.length}, в колоде: ${v.postcardDeckCount || 0}, взято: ${taken}`,
+              gone ? `, ушло в сброс: ${gone} — их город к моменту выкладки уже был в чьей-то сети` : '', '. Тайных открыток в этом режиме нет.'),
+            won.map(({ s, ids }) => h('div.pcw', { style: { '--pc': playerColor(v.players[s].color) } }, h('span.dot', { style: { background: playerColor(v.players[s].color) } }), ' ', h('b', v.players[s].name), ': ',
+              ids.map((id, i) => h('span.pcw-it', { onmouseenter: () => this.hoverHl([M.postcards[id].city]), onmouseleave: () => this.hoverEnd() }, (i ? ', ' : '') + `${M.cities[M.postcards[id].city].name} ${M.postcards[id].points}`)),
+              h('b', ` = ${ids.reduce((a, id) => a + M.postcards[id].points, 0)}`))));
+        })());
     }
     R.append(h('h4', 'Открытые карты'));
     R.append(h('div.market', v.faceUp.map((c, i) => cardEl(M, c, { off: !canUp(i), onclick: () => this.draw({ source: 'up', index: i }) })),
@@ -431,7 +449,7 @@ export class GameScreen {
     if (v.cfg.duelOn && v.ticketRow.length) {
       const can = this.legal.some((a) => a.type === 'ticketRow');
       R.append(h('h4', 'Открытые маршруты (дуэль)'), h('div.tlist', v.ticketRow.map((id, i) => ticketEl(M, id, {
-        sel: this.duelPicks.has(i), onenter: () => this.highlight([M.tickets[id].from, M.tickets[id].to], true), onleave: () => this.highlight([]),
+        sel: this.duelPicks.has(i), onenter: () => this.hoverHl([M.tickets[id].from, M.tickets[id].to]), onleave: () => this.hoverEnd(),
         onclick: () => { if (!can) return; this.duelPicks.has(i) ? this.duelPicks.delete(i) : this.duelPicks.size < 2 && this.duelPicks.add(i); this.render(); },
       }))), h('button', { disabled: !can || !this.duelPicks.size, onclick: () => { const p = [...this.duelPicks]; this.duelPicks.clear(); this.act({ type: 'ticketRow', picks: p }); } }, `Взять выбранные (${this.duelPicks.size})`));
     }
@@ -453,6 +471,7 @@ export class GameScreen {
   }
 
   renderBottom() {
+    queueMicrotask(() => this.hoverCheck());
     const v = this.view; const M = this.M; const me = v.me;
     const B = clear(this.bottom);
     if (me < 0 || !v.hand) return;
@@ -465,7 +484,7 @@ export class GameScreen {
       const t = M.tickets[id];
       const risk = !done.has(id) && v.phase === 'play' ? blocked.get(id) : null;
       const warn = risk ? h('span.tkwarn', { title: risk.via ? `Маршрут заблокирован: без станции его уже не построить. Спасти можно станцией: поставьте её в городе ${M.cities[risk.via.city].name} и используйте чужой перегон ${M.cities[risk.via.route.from].name} — ${M.cities[risk.via.route.to].name}` : 'Маршрут невозможен: его не построить даже со станцией — в конце он вычтется' }, risk.via ? ' ⚠🏠' : ' ⚠') : null;
-      const el = ticketEl(M, id, { done: done.has(id), extra: helped.has(id) ? h('span.small', { title: 'Выполнен с помощью станции (чужой перегон отмечен пунктиром на поле)' }, ' 🏠') : warn, onenter: () => this.highlight([t.from, t.to], true), onleave: () => this.highlight([]), onclick: () => this.board.focus([t.from, t.to]) });
+      const el = ticketEl(M, id, { done: done.has(id), extra: helped.has(id) ? h('span.small', { title: 'Выполнен с помощью станции (чужой перегон отмечен пунктиром на поле)' }, ' 🏠') : warn, onenter: () => this.hoverHl([t.from, t.to]), onleave: () => this.hoverEnd(), onclick: () => this.board.focus([t.from, t.to]) });
       if (risk) el.classList.add('blocked');
       return el;
     }))));
@@ -479,10 +498,10 @@ export class GameScreen {
     if (v.cfg.modules.tourism && v.pcWon) {   // «Гонка за открытками»: взятые открытки
       const won = v.pcWon[me] || [];
       if (won.length) B.append(h('div.pczone', h('h4', `Открытки (${won.length}) · +${won.reduce((a, id) => a + M.postcards[id].points, 0)}`),
-        h('div.pcards', won.map((id) => postcardEl(M, id, { done: true, onenter: () => this.highlight([M.postcards[id].city], true), onleave: () => this.highlight([]) })))));
+        h('div.pcards', won.map((id) => postcardEl(M, id, { done: true, onenter: () => this.hoverHl([M.postcards[id].city]), onleave: () => this.hoverEnd() })))));
     } else if (v.cfg.modules.tourism) {
       const pcs = v.postcards[me] || [];
-      const mk = (id, done) => { const el = postcardEl(M, id, { done, onenter: () => this.highlight([M.postcards[id].city], true), onleave: () => this.highlight([]) }); el.addEventListener('dblclick', () => cityDialog(this, M.postcards[id].city)); return el; };
+      const mk = (id, done) => { const el = postcardEl(M, id, { done, onenter: () => this.hoverHl([M.postcards[id].city]), onleave: () => this.hoverEnd() }); el.addEventListener('dblclick', () => cityDialog(this, M.postcards[id].city)); return el; };
       const closed = pcs.filter((id) => this.touches(M.postcards[id].city)), open = pcs.filter((id) => !closed.includes(id));
       // мало места — выполненные открытки складываются в пачку (щелчок раскрывает)
       const pile = closed.length > 1 && pcs.length > 4 && !this.pcOpen;
@@ -502,11 +521,12 @@ export class GameScreen {
         used.map((id) => h('div.ticket.rcard.used', { title: `Сыграна (${KIND[M.events[id].kind]}): ${M.events[id].text}` }, icon('question', null, 14), ' ', M.events[id].name, h('span.pts', '✓'))),
         !rc.length && !used.length ? h('span.muted.small', 'нет') : null)));
     }
+    // предупреждения путевых карт — под картами в руке, а не отдельной колонкой (иначе рука сжимается в 3 ряда)
     const flags = v.flags[me] || {};
     const f = [];
     if (flags.blindOnly != null) f.push('«Скот на путях»: в следующий ход карты только из колоды');
     if (flags.extraCard) f.push('«Выгиб рельсов»: следующий перегон дороже на 1 карту');
-    if (f.length) B.append(h('div.banner.warn', f.join('. ')));
+    if (f.length) B.querySelector('.handbox')?.append(h('div.banner.warn.handwarn', f.map((x) => h('div', x))));
   }
 
   /** Станции: какой чужой перегон каждая «берёт». Свои — лучший выбор сейчас; после конца партии — у всех. */
@@ -613,14 +633,14 @@ export class GameScreen {
     const opp = v.players.map((p, s) => ({ p, s })).filter(({ s }) => s !== me).map(({ p, s }) => { const x = this.neighborsInfo(s); return `${p.name} ${x.k} (${x.pts})`; }).join(' · ');
     if (me == null) return h('div.nbbox', h('h4', 'Соседи'), h('div.small', opp));
     const x = this.neighborsInfo(me);
-    const boxHl = () => this.highlight(ALL.filter((c) => x.have.has(c)).flatMap(pointsOf), true);
+    const boxHl = () => this.hoverHl(ALL.filter((c) => x.have.has(c)).flatMap(pointsOf));
     const chips = ALL.map((c) => {
       const st = x.have.has(c) ? 'ok' : x.touched.has(c) ? 'half' : 'no';
       const tip = st === 'ok' ? 'соединена' : st === 'half' ? 'ваша сеть доходит до границы, но ещё не соединена с другой страной' : 'сеть ещё не доходит';
-      return h('span.nb.' + st, { title: `${c}: ${tr(tip)}`, onmouseenter: () => this.highlight(pointsOf(c), true), onmouseleave: () => boxHl() }, st === 'ok' ? '✓ ' : st === 'half' ? '◐ ' : '', c);
+      return h('span.nb.' + st, { title: `${c}: ${tr(tip)}`, onmouseenter: () => this.hoverHl(pointsOf(c)), onmouseleave: () => boxHl() }, st === 'ok' ? '✓ ' : st === 'half' ? '◐ ' : '', c);
     });
     const ruleTip = 'Страна соединена, если из её пункта можно проехать по вашим перегонам в пункт другой страны и на пути не меньше 2 перегонов внутри Беларуси. Окружная, чужие перегоны и станции не считаются. Очки начисляются сразу и не сгорают: 2 страны — 12, 3 — 20, 4 — 30, 5 — 42.';
-    return h('div.nbbox', { title: ruleTip, onmouseenter: boxHl, onmouseleave: () => this.highlight([]) },
+    return h('div.nbbox', { title: ruleTip, onmouseenter: boxHl, onmouseleave: () => this.hoverEnd() },
       h('h4', 'Соседи ', ruleLink('m-neighbors', 'Соседи в правилах')),
       h('div.nbchips', chips),
       h('div.small', h('b', `Соединено ${x.k} из 5 — ${x.pts} очк.`), x.bonus ? ` (+${x.bonus} бонус)` : '',
@@ -762,6 +782,12 @@ export class GameScreen {
     this.banner.classList.toggle('hidden', !m);
     this.render();
   }
+  // ---- подсветка по наведению: снимается, когда мышь ушла ИЛИ элемент-источник исчез при перерисовке
+  // (иначе mouseleave не приходит, и линия мигает несколько ходов подряд)
+  hoverMark(stop) { this.hoverEnd(); const el = [...document.querySelectorAll(':hover')].pop() || null; this.hov = { el, stop }; }
+  hoverEnd() { const x = this.hov; this.hov = null; x?.stop(); }
+  hoverCheck() { if (this.hov && !(this.hov.el && this.hov.el.isConnected)) this.hoverEnd(); }
+  hoverHl(cities) { this.hoverMark(() => this.highlight([])); this.highlight(cities, true); }
   highlight(cities, pin) { this.hl = cities; if (pin !== undefined) this.hlPinned = pin; this.board.update(this.view, { sel: this.selRoute, hl: this.hl, can: this.canSet(), pickCities: this.mode ? this.pickableCities() : null, stationRoutes: this.stationRoutes }); }
   canSet() { const s = new Set(); const v = this.view; if (this.isMine && v.ts.drawn === 0 && v.phase === 'play' && !v.pending) for (const a of this.legal) if (a.type === 'claim') s.add(a.route); return s; }
 

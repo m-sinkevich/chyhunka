@@ -16,9 +16,11 @@ select set_config('request.jwt.claim.sub', :A, false);
 select r->>'room_id' as room, r->>'code' as code, r->>'return_code' as ret_a from (select public.create_room('Михаил', '{"tickets":"base"}', '0.3.0') r) x \gset
 select pg_temp.ok(length(:'code') = 6, 'create_room выдаёт код из 6 символов');
 
+select public.update_lobby(:'room', null, '[{"seat":0,"color":"cyan"},{"seat":1,"kind":"human","color":"cyan"}]');
 select set_config('request.jwt.claim.sub', :B, false);
 select r->>'return_code' as ret_b, (r->>'seat')::int as seat_b from (select public.join_room(lower(:'code'), 'Анна') r) x \gset
 select pg_temp.ok(:seat_b = 1, 'гость занимает место 1');
+select pg_temp.ok((select color from public.seats where room_id = :'room' and seat = 1) = 'pink', 'гость не получает занятый хозяином цвет');
 select pg_temp.ok((select count(*) from public.seats where room_id = :'room') = 5, 'гость видит места своей комнаты');
 select pg_temp.err('select * from public.seat_secrets', 'хэши кодов возврата недоступны');
 

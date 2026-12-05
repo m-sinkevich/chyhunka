@@ -60,14 +60,28 @@ export function renderLobby(root, app, lobby, session) {
       const other = lobby.seats.find((x) => x.seat !== s.seat && x.kind !== 'closed' && x.color === patch.color);
       if (other) list.push(seatPayload(other, { color: s.color || freeColor(other.seat) }));
     }
-    if (patch.kind && patch.kind !== 'closed' && !s.color) list[0].color = freeColor(s.seat);
+    if (patch.kind && patch.kind !== 'closed' && !patch.color && (!s.color || colorTaken(s.color, s.seat))) list[0].color = freeColor(s.seat);
     try { await lobby.save(null, list); } catch (e) { toast('Не удалось изменить место: ' + e.message, 'err', 9000); render(); }
+  };
+  const colorTaken = (c, except) => lobby.seats.some((x) => x.seat !== except && x.kind !== 'closed' && x.color === c);
+  let fixingColors = false;
+  // Хозяин сам разводит совпавшие цвета (например, гость вошёл со старым цветом места).
+  const fixColors = () => {
+    if (!lobby.isHost || fixingColors || lobby.room?.status !== 'lobby') return;
+    const act = lobby.seats.filter((x) => x.kind !== 'closed' && (x.kind === 'bot' || x.uid));
+    const dup = act.find((x) => x.seat !== 0 && (!x.color || act.some((y) => y.seat < x.seat && y.color === x.color)));
+    if (!dup) return;
+    const used = new Set(act.filter((y) => y.seat !== dup.seat).map((y) => y.color));
+    const c = COLOR_KEYS.find((k) => !used.has(k)); if (!c) return;
+    fixingColors = true;
+    lobby.save(null, [seatPayload(dup, { color: c })]).catch(() => {}).finally(() => { fixingColors = false; });
   };
   const freeColor = (except) => COLOR_KEYS.find((c) => !lobby.seats.some((x) => x.seat !== except && x.kind !== 'closed' && x.color === c)) || 'violet';
 
   const render = () => {
     const room = lobby.room; const isHost = lobby.isHost; const me = lobby.mySeat;
     if (!room) return;
+    fixColors();
     if (room.status !== 'lobby') { app.openRoom(session.backend, room.id); return; }
     const active = lobby.seats.filter((s) => s.kind !== 'closed');
     const waitingHumans = active.filter((s) => s.kind === 'human' && !s.uid);

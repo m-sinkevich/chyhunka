@@ -20,12 +20,12 @@ export function ticketsDialog(G, { title, offer, min, maxLong = 9, postOffer = [
     list.replaceChildren(...offer.map((id) => {
       const t = M.tickets[id];
       const cb = h('input', { type: 'checkbox', checked: keep.has(id), onchange: (e) => { e.target.checked ? keep.add(id) : keep.delete(id); render(); } });
-      return h('label.row', cb, ticketEl(M, id, { onenter: () => G.highlight([t.from, t.to], true), onleave: () => G.highlight([]) }));
+      return h('label.row', cb, ticketEl(M, id, { onenter: () => G.hoverHl([t.from, t.to]), onleave: () => G.hoverEnd() }));
     }));
     plist.replaceChildren(...postOffer.map((id) => {
       // не больше postMax: отмеченная новая открытка заменяет прежнюю
       const cb = h('input', { type: 'checkbox', checked: keepP.has(id), onchange: (e) => { if (e.target.checked) { if (keepP.size >= postMax) keepP.clear(); keepP.add(id); } else keepP.delete(id); render(); } });
-      return h('label.row', cb, postcardEl(M, id, { onenter: () => G.highlight([M.postcards[id].city], true), onleave: () => G.highlight([]) }));
+      return h('label.row', cb, postcardEl(M, id, { onenter: () => G.hoverHl([M.postcards[id].city]), onleave: () => G.hoverEnd() }));
     }));
     const longs = [...keep].filter((id) => ['long', 'transit'].includes(M.tickets[id].set)).length;
     const okT = keep.size >= min && longs <= maxLong;
