@@ -22,16 +22,16 @@ export function settingsForm(M, cfgIn, { editable = true, players = 2, onChange,
           Object.entries(TICKET_SETS).map(([k, t]) => h('option', { value: k, selected: cfg.tickets === k }, `${t} — ${SET_SHORT[k]}`)))),
         h('button.small', { type: 'button', onclick: () => setsDialog(M, cfg.tickets), title: 'Чем отличаются наборы маршрутов' }, 'Сравнить наборы')),
       h('div.small.muted.setabout', SET_INFO[cfg.tickets]?.about || ''),
-      h('div.opts', h('span.small.muted', 'Модули'), Object.entries(MODULES).map(([k, m]) => h('label.opt',
+      h('div.opts', h('span.small.muted', 'Модули'), Object.entries(MODULES).map(([k, m]) => [h('label.opt',
         h('input', { type: 'checkbox', disabled: dis, checked: Boolean(cfg.modules[k]), onchange: (e) => {
           const modules = { ...cfg.modules, [k]: e.target.checked };
           const patch = { modules };
           if (k === 'tourism' && !e.target.checked && Array.isArray(cfg.goals) && cfg.goals.includes('g_tourist')) patch.goals = 'random';
           set(patch);
         } }),
-        h('span', m.name, h('small', m.hint))))),
-      cfg.modules.tourism ? h('label.opt.sub', h('input', { type: 'checkbox', disabled: dis, checked: !!cfg.postcardRace, onchange: (e) => set({ postcardRace: e.target.checked }) }),
-        h('span', '↳ Гонка за открытками', h('small', 'Вместо тайных открыток — 3 открытые: каждую забирает первый, чья сеть (или станция) коснулась города, и сразу получает её очки. Минусов нет. В игре 2×игроков+2 открыток.'))) : null,
+        h('span', m.name, h('small', m.hint))),
+        k === 'tourism' && cfg.modules.tourism ? h('label.opt.sub', h('input', { type: 'checkbox', disabled: dis, checked: !!cfg.postcardRace, onchange: (e) => set({ postcardRace: e.target.checked }) }),
+        h('span', '↳ Гонка за открытками', h('small', 'Вместо тайных открыток — 3 открытые: каждую забирает первый, чья сеть (или станция) коснулась города, и сразу получает её очки. Минусов нет. В игре 2×игроков+2 открыток.'))) : null])),
       h('label.field', h('span', 'Цели'), h('select', { disabled: dis, onchange: (e) => set({ goals: e.target.value === 'pick' ? pickDefault(M, cfg) : e.target.value }) },
         h('option', { value: 'random', selected: goalMode === 'random' }, '3 случайные из 9 (2 сразу, третья позже)'),
         h('option', { value: 'pick', selected: goalMode === 'pick' }, 'Выбрать 3 цели'),
