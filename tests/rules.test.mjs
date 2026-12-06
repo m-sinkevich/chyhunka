@@ -355,3 +355,22 @@ test('открытки к маршрутам: можно оставить тол
     assert.ok(!(s2.goals.ids.includes('g_globe') && s2.goals.ids.includes('g_tourist')));
   }
 });
+
+test('гонка за открытками: «дешёвые» города не участвуют; опция «сеть от 2 перегонов»', async () => {
+  const { pcRaceTouch } = await import('../js/engine/apply.js');
+  const cheap = (city) => E.M.adj[city].some((r) => r.length < 2 && !r.ghost && !r.mountain);
+  for (let i = 0; i < 40; i++) {
+    const st = E.init({ modules: { tourism: true }, postcardRace: true }, players(3), 500 + i);
+    for (const id of [...st.pcRow, ...st.postcardDeck]) assert.ok(!cheap(E.M.postcards[id].city), E.M.postcards[id].city);
+  }
+  const st = E.init({ modules: { tourism: true }, postcardRace: true, pcRaceNet: 2 }, players(3), 7);
+  const city = 'gomel'; const rs = E.M.adj[city];
+  st.claims[rs[0].id] = 1;
+  assert.equal(pcRaceTouch(E.M, st, 1, city), false, 'один перегон-«укол» не берёт открытку');
+  const far = rs[0].from === city ? rs[0].to : rs[0].from;
+  const next = E.M.adj[far].find((r) => r.id !== rs[0].id);
+  st.claims[next.id] = 1;
+  assert.equal(pcRaceTouch(E.M, st, 1, city), true, 'сеть из двух перегонов у города — берёт');
+  st.cfg.pcRaceNet = 1; st.claims[next.id] = undefined; delete st.claims[next.id];
+  assert.equal(pcRaceTouch(E.M, st, 1, city), true, 'без опции хватает касания');
+});

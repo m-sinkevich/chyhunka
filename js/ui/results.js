@@ -5,6 +5,7 @@ import { tr } from '../i18n.js';
 import { pdot } from './cards.js';
 import { playerColor } from '../net/room.js';
 import { ruleLink } from './rules.js';
+import { BOTS, STYLES, resolveStyle } from '../bots/index.js';
 
 const PARTS = [['routes', 'Перегоны'], ['tickets', 'Маршруты'], ['goals', 'Цели'], ['stations', 'Станции'], ['postcards', 'Открытки'], ['depots', 'Депо'], ['neighbors', 'Соседи'], ['terminus', 'Конечные']];
 const PART_RULE = { routes: 'scoring', tickets: 'tickets', goals: 'goals', stations: 'stations', postcards: 'm-tourism', depots: 'm-depots', neighbors: 'm-neighbors', terminus: 'm-terminus' };
@@ -16,6 +17,17 @@ const PART_TIP = {
   neighbors: 'По числу стран, соединённых вашей сетью через Беларусь (на пути между странами — не меньше 2 перегонов внутри Беларуси): 2 — 12, 3 — 20, 4 — 30, 5 — 42', terminus: '3 очка за каждый жетон конечной станции',
 };
 
+// характер бота (случайный раскрывается после партии)
+function botTag(G, seat) {
+  const v = G.view; const si = G.ctrl.seatsInfo?.()[seat] || {};
+  const lv = si.kind === 'bot' ? si.level : v.players[seat].bot;
+  if (!lv) return null;
+  const [level, st0 = ''] = String(lv).split('.');
+  const st = st0 === 'random' ? resolveStyle('random', v.seed, seat) : st0;
+  const B = BOTS[level];
+  return h('small.muted', ` · ${B ? B.name : 'бот'}${Object.hasOwn(STYLES, st) && (st || st0 === 'random') ? ', ' + STYLES[st].name.toLowerCase() : ''}`);
+}
+
 export function showResults(G) {
   const v = G.view; const M = G.M; const res = v.result;
   if (!res) return;
@@ -23,16 +35,28 @@ export function showResults(G) {
   const order = res.order.map((s) => res.rows[s]);
   const table = h('table.results',
     h('tr', h('th', '№'), h('th', 'Игрок'), used.map(([k, t]) => h('th', { title: PART_TIP[k] }, t, ' ', ruleLink(PART_RULE[k], PART_TIP[k]))), h('th', 'Итого')),
-    order.map((r, i) => h('tr' + (i === 0 ? '.win' : ''), h('td', i + 1), h('td', pdot(v.players[r.seat].color), ' ', r.name), used.map(([k]) => h('td', r.parts[k])), h('td.total', r.total))));
-  const details = order.map((r) => h('details', h('summary', `${r.name}: маршрутов выполнено ${r.ticketsDone} из ${r.ticketRows.length}` + (r.goals.length ? `, цели: ${r.goals.map((g) => M.goals[g.id].name + (g.shared > 1 ? ` (${g.points} из ${M.goals[g.id].points} — ничья, поделено на ${g.shared})` : '')).join(', ')}` : '')),
-    h('div.tlist', r.ticketRows.map((t) => h('div.ticket' + (t.done ? '.done' : ''), t.done ? '✓ ' : '✗ ', `${M.cities[M.tickets[t.id].from].name} — ${M.cities[M.tickets[t.id].to].name}`, r.forgiven === t.id ? ' (списан)' : '', h('span.pts', (t.done || r.forgiven === t.id ? '+' : '−') + t.points)))),
-    r.postcardRows.length ? h('div.small', 'Открытки: ', r.postcardRows.map((p) => `${M.cities[M.postcards[p.id].city].name} ${p.done ? '+' : '−'}${p.points}`).join(', ')) : null,
-    r.stationRoutes.routes.some(Boolean) ? h('div.small', 'Станции использовали: ', r.stationRoutes.routes.filter(Boolean).map((id) => M.routeName(M.routes[id])).join(', ')) : null));
+    order.map((r, i) => h('tr' + (i === 0 ? '.win' : ''), h('td', i + 1), h('td', pdot(v.players[r.seat].color), ' ', r.name, botTag(G, r.seat)), used.map(([k]) => h('td', r.parts[k])), h('td.total', r.total))));
+  // маршруты, открытки и цели всех игроков — одним разворачиваемым блоком, по колонке на игрока
+  const tname = (id) => `${M.cities[M.tickets[id].from].name} — ${M.cities[M.tickets[id].to].name}`;
+  const col = (r) => h('div.rcol', { style: { '--pc': playerColor(v.players[r.seat].color) } },
+    h('div.rcol-h', pdot(v.players[r.seat].color), ' ', h('b', r.name), botTag(G, r.seat)),
+    h('div.small.muted', `Маршруты: выполнено ${r.ticketsDone} из ${r.ticketRows.length}`),
+    h('div.tlist', r.ticketRows.map((t) => h('div.ticket' + (t.done ? '.done' : ''),
+      { onmouseenter: () => G.hoverHl?.([M.tickets[t.id].from, M.tickets[t.id].to]), onmouseleave: () => G.hoverEnd?.() },
+      t.done ? '✓ ' : '✗ ', tname(t.id), r.forgiven === t.id ? ' (списан)' : '', h('span.pts', (t.done || r.forgiven === t.id ? '+' : '−') + t.points)))),
+    r.postcardRows.length ? [h('div.small.muted', v.pcWon ? 'Открытки (гонка):' : 'Открытки:'),
+      h('div.tlist', r.postcardRows.map((p) => h('div.ticket' + (p.done ? '.done' : ''),
+        { onmouseenter: () => G.hoverHl?.([M.postcards[p.id].city]), onmouseleave: () => G.hoverEnd?.() },
+        p.done ? '✓ ' : '✗ ', M.cities[M.postcards[p.id].city].name, h('span.pts', (p.done ? '+' : '−') + p.points))))] : null,
+    r.goals.length ? h('div.small', 'Цели: ', r.goals.map((g) => M.goals[g.id].name + ` +${g.points}` + (g.shared > 1 ? ` (поделено на ${g.shared})` : '')).join(', ')) : null,
+    r.stationRoutes.routes.some(Boolean) ? h('div.small', 'Станции использовали: ', r.stationRoutes.routes.filter(Boolean).map((id) => M.routeName(M.routes[id])).join(', ')) : null);
+  const details = h('details.allrows', h('summary', h('b', 'Маршруты, открытки и цели всех игроков'), ' — ', order.map((r) => `${r.name} ${r.ticketsDone}/${r.ticketRows.length}`).join(' · ')),
+    h('div.rcols', order.map(col)));
   const w = order[0];
   const canRematch = G.ctrl.mode !== 'guest';
   modal({
     title: `Побеждает ${w.name}!`, wide: true,
-    body: [table, h('p.small.muted', 'При равенстве: больше выполненных маршрутов, затем меньше станций, затем больше целей.'), scoreChart(v, M), ...details,
+    body: [table, h('p.small.muted', 'При равенстве: больше выполненных маршрутов, затем меньше станций, затем больше целей.'), details, scoreChart(v, M),
       G.ctrl.mode === 'guest' ? h('p.small.muted', 'Реванш запускает хозяин — вы попадёте в новое лобби автоматически.') : null],
     buttons: [
       { text: 'Скачать журнал (JSON)', onClick: () => downloadLog(G) },

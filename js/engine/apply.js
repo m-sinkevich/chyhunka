@@ -382,18 +382,36 @@ export function pcTouch(M, st, seat, city) {
   for (const r of M.adj[city] || []) if (st.claims[r.id] === seat) return true;
   return false;
 }
+/** Гонка: засчитать открытку — сеть игрока касается города, и в её связной части у города не меньше pcRaceNet перегонов
+ *  (одиночный перегон-«укол» к городу открытку не берёт). Станция в городе засчитывается как касание сети. */
+export function pcRaceTouch(M, st, seat, city) {
+  const need = st.cfg.pcRaceNet || 1;
+  if (need <= 1) return pcTouch(M, st, seat, city);
+  if ((st.stationsAt[city] || []).includes(seat)) return true;
+  const own = (c) => (M.adj[c] || []).filter((r) => st.claims[r.id] === seat);
+  const seen = new Set(); const vis = new Set([city]); const q = [city];
+  while (q.length && seen.size < need) {
+    const cur = q.shift();
+    for (const r of own(cur)) {
+      if (seen.has(r.id)) continue; seen.add(r.id);
+      const o = r.from === cur ? r.to : r.from;
+      if (!vis.has(o)) { vis.add(o); q.push(o); }
+    }
+  }
+  return seen.size >= need;
+}
 function refillPcRow(ctx) {
   const { st, M } = ctx;
   while (st.pcRow.length < 3 && st.postcardDeck.length) {
     const id = st.postcardDeck.pop();
     const city = M.postcards[id].city;
-    if (st.players.some((_, s) => pcTouch(M, st, s, city))) { ctx.log(`Открытка «${M.cities[city].name}» уходит в сброс: город уже посещён`, 'all', { kind: 'postcard', city }); continue; }
+    if (st.players.some((_, s) => pcRaceTouch(M, st, s, city))) { ctx.log(`Открытка «${M.cities[city].name}» уходит в сброс: город уже посещён`, 'all', { kind: 'postcard', city }); continue; }
     st.pcRow.push(id);
   }
 }
 function checkPcRace(ctx, seat) {
   const { st, M } = ctx;
-  const won = st.pcRow.filter((id) => pcTouch(M, st, seat, M.postcards[id].city));
+  const won = st.pcRow.filter((id) => pcRaceTouch(M, st, seat, M.postcards[id].city));
   if (!won.length) return;
   st.pcRow = st.pcRow.filter((id) => !won.includes(id));
   for (const id of won) {

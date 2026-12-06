@@ -11,7 +11,7 @@ export const DEFAULT_BOT = 'expert.random';
 const SMART = ['strong', 'expert'];
 const splitLevel = (lv) => { const [level, style = ''] = String(lv || 'medium').split('.'); return { level, style }; };
 const joinLevel = (level, style) => (SMART.includes(level) && style ? `${level}.${style}` : level);
-const STYLE_OPTS = [['random', 'Случайный (скрыт)', 'характер выбирается случайно и откроется только в конце партии'], ...Object.entries(STYLES).map(([k, x]) => [k, x.name, x.desc])];
+const STYLE_OPTS = [['random', 'Случайный (скрыт)', 'характер выбирается случайно и откроется только в конце партии'], ...Object.entries(STYLES).sort(([a], [b]) => (b === 'genius') - (a === 'genius')).map(([k, x]) => [k, x.name, x.desc])];
 const baseName = (name) => String(name || '').replace(/\s*\(бот\)\s*$/, '').trim();
 const fullName = (name) => `${(baseName(name) || 'Бот').slice(0, 16)} (бот)`;
 /** Поля бота: имя, уровень, характер. onChange({ name?, level? }) — level уже в виде «expert.tourist». */

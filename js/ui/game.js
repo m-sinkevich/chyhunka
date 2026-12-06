@@ -206,9 +206,12 @@ export class GameScreen {
       // случайный характер скрыт до конца партии, потом раскрывается
       const hidden = style0 === 'random' && v.phase !== 'over';
       const style = hidden ? '' : style0 === 'random' ? resolveStyle('random', v.seed, s) : style0;
-      const S = style && STYLES[style];
+      // «Обычный» хранится как пустая строка — поэтому проверяем наличие ключа, а не истинность
+      const S = !hidden && Object.hasOwn(STYLES, style) && (style || style0 === 'random') ? STYLES[style] : null;
       const tip = `Бот «${B.name}»` + (B.rank ? ` — уровень ${B.rank} из 4` : '') + (B.desc ? `: ${B.desc}` : '') + (hidden ? tr('. Характер случайный — откроется в конце партии') : S ? `. Характер «${S.name}»: ${S.desc}` : '');
-      return h('span.botlv', { title: tip, 'aria-label': tip }, icon(BOTS[level] ? 'bot_' + level : 'bot', null, 20));
+      const ic = h('span.botlv', { title: tip, 'aria-label': tip }, icon(BOTS[level] ? 'bot_' + level : 'bot', null, 20));
+      // после партии характер пишем текстом — подсказку при наведении легко не заметить
+      return v.phase === 'over' && S ? [ic, h('small.botstyle', { title: S.desc }, S.name)] : ic;
     };
     const wonGoals = (s) => (v.phase === 'over' && v.result ? v.result.rows[s].goals.map((g) => ({ G: M.goals[g.id], pts: g.points, shared: g.shared || 1 })) : v.goals.open.filter((g) => v.goals.race[g] === s).map((g) => ({ G: M.goals[g], pts: M.goals[g].points, shared: 1 })));
     const pls = h('div.players', v.players.map((p, s) => {
@@ -640,8 +643,9 @@ export class GameScreen {
       return h('span.nb.' + st, { title: `${c}: ${tr(tip)}`, onmouseenter: () => this.hoverHl(pointsOf(c)), onmouseleave: () => boxHl() }, st === 'ok' ? '✓ ' : st === 'half' ? '◐ ' : '', c);
     });
     const ruleTip = 'Страна соединена, если из её пункта можно проехать по вашим перегонам в пункт другой страны и на пути не меньше 2 перегонов внутри Беларуси. Окружная, чужие перегоны и станции не считаются. Очки начисляются сразу и не сгорают: 2 страны — 12, 3 — 20, 4 — 30, 5 — 42.';
-    return h('div.nbbox', { title: ruleTip, onmouseenter: boxHl, onmouseleave: () => this.hoverEnd() },
-      h('h4', 'Соседи ', ruleLink('m-neighbors', 'Соседи в правилах')),
+    // свёрнуто по умолчанию (в заголовке — счёт), чтобы журнал не сжимался; состояние помним между ходами
+    return h('details.nbbox', { title: ruleTip, open: !!this.nbOpen, ontoggle: (e) => { this.nbOpen = e.target.open; }, onmouseenter: boxHl, onmouseleave: () => this.hoverEnd() },
+      h('summary', 'Соседи ', h('span.small', `· ${x.k} из 5 — ${x.pts} очк.`), ' ', ruleLink('m-neighbors', 'Соседи в правилах')),
       h('div.nbchips', chips),
       h('div.small', h('b', `Соединено ${x.k} из 5 — ${x.pts} очк.`), x.bonus ? ` (+${x.bonus} бонус)` : '',
         x.k < 2 ? ' ' + tr(`Первые очки — за 2 страны: ${neighborPoints(v.cfg, 2)}`) : x.k < 5 ? ` ${tr(`Следующая страна: +${x.next}`)} (${tr(`всего ${x.pts + x.next}`)})` : ''),

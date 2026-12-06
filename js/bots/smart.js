@@ -105,7 +105,7 @@ class Smart extends BotContext {
       if (this.touched(p.city)) continue;
       const net = this.networkCities(new Map());
       const pl = net.length ? this.path(net, p.city, new Map()) : null;
-      if (pl && pl.cost <= (this.P.keepPc ?? 3) + 1) list.push({ kind: 'card', a: p.city, pts: p.points * 0.8, id });
+      if (pl && pl.cost <= (this.P.keepPc ?? 3) + 1) list.push({ kind: 'card', a: p.city, pts: p.points * (this.P.pcRaceW ?? 0.8), id });
     }
     if (!extraTickets.length) { const nb = this.nbGoal(); if (nb) list.push(nb); }
     return list;

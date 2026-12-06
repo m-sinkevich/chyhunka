@@ -167,6 +167,9 @@ export function initState(M, cfgIn, players, seed) {
   if (cfg.modules.tourism) {
     st.postcardDeck = shuffle(st, M.map.tourist.map((p) => p.id));
     if (cfg.postcardRace) {   // «Гонка за открытками»: в игре 2n+2 открыток, 3 из них открыты
+      // «дешёвые» города (есть перегон в 1 вагон без Локомотива) в гонку не идут: иначе открытку берут одной картой,
+      // и на старте игроки режут друг другу маршруты ради открыток
+      if (!cfg.pcRaceCheap) st.postcardDeck = st.postcardDeck.filter((id) => !(M.adj[M.postcards[id].city] || []).some((r) => !st.removed?.[r.id] && r.length < 2 && !r.ghost && !r.mountain));
       st.postcardDeck = st.postcardDeck.slice(-(cfg.pcRaceDeck || 2 * n + 2));   // 2 игрока — 6, 3 — 8, 4 — 10, 5 — 12
       st.pcRow = st.postcardDeck.splice(-3); st.pcWon = Array.from({ length: n }, () => []);
     }
